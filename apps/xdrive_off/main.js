@@ -3,7 +3,7 @@
  * xDrive Off - standalone app.
  * Sends the DSC LMV_FUNKTION write (DBE1) to take xDrive to RWD while the car is stationary
  * (no Park required: "Stationary" is the hard gate, enforced inside xdrive.js). Behind the
- * "xDrive control" setting (default Off). Optional cruise Cancel-key gesture (hold 5 s) via lim_trigger.js.
+ * "xDrive control" setting (default Off). Optional cruise Cancel-key gesture (hold 4 s: off, again: on) via lim_trigger.js.
  *
  * xdrive.js and diaglink.js are from cauliflowermossgrape/idrive7-apps (GPL-3.0); lim_trigger.js
  * and this file are new. The whole app is GPL-3.0-or-later. See NOTICE.
@@ -108,8 +108,7 @@ mgu.run({
         const actx = Object.create(ctx, { log: { value: log } });     // the app's modules log through the tap
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition']);
         const xdrive = new XDriveControl(actx, car);
-        const lim = new LimTrigger(actx, { fire: () => xdrive.triggerOff(), armed: () => xdrive.enabled });
-        lim.start();
+        const lim = new LimTrigger(actx, { fire: () => xdrive.triggerToggle(), armed: () => xdrive.enabled });
 
         const render = async () => {
             // DBE1 every 4 s and the front-axle torque (DB32) every 1 s: keeps RWD / AWD on screen current
@@ -143,6 +142,8 @@ mgu.run({
         if (link && link.onAvailable) link.onAvailable(() => xdrive.refresh().then(repaint).catch((e) => log.error('link', e)));
 
         await render();
+        // the BDC is polled only now: the page is up and the DSC identified (both share the diagnostic link)
+        setTimeout(() => lim.start(), 3000);
         log.info('xdrive_off ready (link=' + (link && link.available ? 'up' : 'down') + ')');
     },
 });

@@ -1,7 +1,7 @@
 'use strict';
 /*
- * LIM trigger: HOLD the LIM button 5 s -> xDrive off. The xDrive-off itself runs through
- * XDriveControl.triggerOff(), which enforces the SAME gate (Stationary: speed < 0.5, the
+ * Steering-wheel trigger: HOLD the cruise Cancel key 4 s -> xDrive off; hold it again -> back on.
+ * The switch runs through XDriveControl.triggerToggle(), which enforces the SAME gate (Stationary: speed < 0.5, the
  * "xDrive control" setting, a live diagnostic link), so this never fires while the car moves.
  *
  * How the press is seen: the head unit gets no LIM event (it is not among the steering-wheel
@@ -16,13 +16,13 @@
  * ReadOnlyDiag, which can only send reads (no session, no write can leave through it).
  *
  * On E4B4 the LIM byte is known, so no learning is needed. On D081 it is not documented, so the
- * app LEARNS it once: Settings -> "Cancel hold 5 s" -> Learn, then
+ * app LEARNS it once: Settings -> "Cancel hold 4 s" -> Learn, then
  * hold LIM ~3 s and release. The fields that changed while held AND went back on release
  * become the LIM signature (a field that stays set after release is a latch, not the button,
  * and is left out). Every change of the D081 bytes is logged ("lim D081 ..."), so the log
  * shows what each button does even before learning.
  *
- * Only the 5 s hold is used: a short press can fall between two polls.
+ * Only the 4 s hold is used: a short press can fall between two polls.
  */
 const BDC = 0x40;
 const DIDS = [0xD081, 0xE4B4];         // BDC_G11 LENKRAD_MFL, BDC_G05 LENKRAD_MFL_TASTEN
@@ -31,7 +31,7 @@ const DIDS = [0xD081, 0xE4B4];         // BDC_G11 LENKRAD_MFL, BDC_G05 LENKRAD_M
 const KNOWN = { 0xE4B4: [[5, 0x01]] };  // STAT_FGR_OFF = 01 (pressed); STAT_FGR_LIM would be [15, 01]
 const DID_SGBD_INDEX = 0xF150;
 const POLL_MS = 250;
-const HOLD_MS = 5000;                  // hold LIM this long -> fire
+const HOLD_MS = 4000;                  // hold the key this long -> fire (xDrive off / back on)
 const LEARN_HOLD_MS = 1500;            // learn: the same change held this long is the candidate
 const LEARN_RELEASE_MS = 20000;        // learn: ...and some of it must go back within this
 const REARM_MS = 3000;                 // ignore holds for this long after a fire
@@ -178,7 +178,7 @@ class LimTrigger {
             this.log.info('lim: learned Cancel = ' + formatSignature(back) + (latched.length ? ' (latched, left out: ' + formatSignature(latched) + ')' : ''));
             this.settings.set(SIGNATURE, didHex(this.did) + ':' + formatSignature(back));
             this.settings.set(SETTING, 'on');                     // resets learn / idle through onChange
-            this.note = 'Cancel learned · hold Cancel 5 s for xDrive off';
+            this.note = 'Cancel learned · hold Cancel 4 s: xDrive off / on';
         } else if (now - L.heldAt >= LEARN_RELEASE_MS) {
             this.log.warn('lim: learn failed - ' + L.key + ' did not go back after release (a latch, not the button)');
             this.learn = null;
@@ -195,7 +195,7 @@ class LimTrigger {
         if (now - this.downAt >= HOLD_MS) {
             this.firedFor = this.downAt;
             this.blockedUntil = now + REARM_MS;
-            this.log.info('lim: Cancel held ' + (now - this.downAt) + ' ms -> xDrive off');
+            this.log.info('lim: Cancel held ' + (now - this.downAt) + ' ms -> xDrive off / on');
             Promise.resolve().then(() => this.fire()).catch((e) => this.log.error('lim fire', e));
         }
     }
@@ -211,9 +211,9 @@ class LimTrigger {
         else if (this.mode === 'off') text = 'Cancel gesture off (Settings)';
         else if (this.mode === 'learn') text = this.note || 'Learn: hold Cancel about 3 s, then release';
         else if (this.supported === null) text = 'Looking for the steering-wheel buttons in the BDC...';
-        else if (!sig) text = 'Cancel not learned yet · Settings > Cancel hold 5 s > Learn';
-        else if (this.downAt) text = 'Cancel held ' + Math.min(5, Math.floor((this.now() - this.downAt) / 1000)) + ' / 5 s';
-        else text = this.note || 'Hold Cancel 5 s for xDrive off';
+        else if (!sig) text = 'Cancel not learned yet · Settings > Cancel hold 4 s > Learn';
+        else if (this.downAt) text = 'Cancel held ' + Math.min(HOLD_MS / 1000, Math.floor((this.now() - this.downAt) / 1000)) + ' / ' + (HOLD_MS / 1000) + ' s';
+        else text = this.note || 'Hold Cancel 4 s: xDrive off / back on';
         return { mode: this.mode, learned: !!sig, text, bdc: this.bdcIndex, did: didHex(this.did), raw: this.bytes ? hexOf(this.bytes) : null };
     }
 }

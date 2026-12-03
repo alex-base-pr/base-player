@@ -495,6 +495,19 @@ class XDriveControl {
         return this._request('off');    // second call sends, re-checking the gate
     }
 
+    /** The steering-wheel gesture: xDrive off when it is on, back on when it is off (RWD now, or
+     * off requested in this ignition cycle). The same gate as triggerOff(): never while moving. */
+    async triggerToggle() {
+        const v = this.view();
+        const isOff = this.requested === true || v.mode === 'RWD';   // requested: this app's off was accepted, until xDrive reads back on
+        if (!isOff) return this.triggerOff();
+        const why = this.blocker() || (this.onAvailable() ? null : 'xDrive on is not offered on this DSC · it returns after an ignition cycle');
+        if (why) { this._diagnostic('blocked', { reason: why, via: 'lim-trigger' }); this.note = why; this.noteType = 'warn'; return; }
+        this._diagnostic('lim_trigger_fire', { command: 'on' });
+        await this._request('on');      // first call arms the confirm
+        return this._request('on');     // second call sends, re-checking the gate
+    }
+
     async _request(what) {
         const on = what === 'on';
         if (this.busy) { this._diagnostic('blocked', { reason: 'Busy' }); return; }

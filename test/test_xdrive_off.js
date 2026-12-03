@@ -8,15 +8,16 @@ const { LimTrigger } = require('../apps/xdrive_off/lim_trigger');
 function rig(live) {
     let clock = 1000;
     const sent = [], values = { xdrive: 'off' };
+    let dbe1 = 0x01;                    // the DSC's LMV_FUNKTION: reads back what was written
     const log = { info() {}, warn() {}, error() {} };
     const ctx = { log, spec: { version: '0.1.0' }, settings: { get: (k) => values[k] } };
     const car = { data: () => Object.assign({ demo: false }, live) };
     const physical = async (ecu, sid, data) => {
         sent.push([ecu, sid].concat(data).map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' '));
         if (sid === 0x22 && data[0] === 0xF1 && data[1] === 0x50) return ecu === 0x29 ? [0x62, 0xF1, 0x50, 0x00, 0x0F, 0x28, 0x50] : [0x7F, 0x22, 0x31];
-        if (sid === 0x22 && data[0] === 0xDB && data[1] === 0xE1) return [0x62, 0xDB, 0xE1, 0x01];
+        if (sid === 0x22 && data[0] === 0xDB && data[1] === 0xE1) return [0x62, 0xDB, 0xE1, dbe1];
         if (sid === 0x22) return [0x7F, 0x22, 0x31];
-        if (sid === 0x2E) return [0x6E, data[0], data[1]];
+        if (sid === 0x2E) { dbe1 = data[2]; return [0x6E, data[0], data[1]]; }
         return null;
     };
     const x = new XDriveControl(ctx, car, () => clock);
@@ -70,6 +71,17 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     await r.x.triggerOff();
     assert.strictEqual(writes(r.sent).length, 2, 'LIM gesture while moving: no write');
 
+    // The steering-wheel gesture toggles: stationary, xDrive off requested -> the next fire switches it back on.
+    r.live.speed = 0;
+    await r.x.triggerToggle();
+    assert.deepStrictEqual(writes(r.sent).slice(2), ['29 2E DB E1 00'], 'gesture with xDrive on: off');
+    r.tick(4000);
+    await r.x.triggerToggle();
+    assert.deepStrictEqual(writes(r.sent).slice(2), ['29 2E DB E1 00', '29 2E DB E1 01'], 'gesture again: back on');
+    r.live.speed = 3;
+    await r.x.triggerToggle();
+    assert.strictEqual(writes(r.sent).length, 4, 'gesture while moving: no write either way');
+
     // ---- LIM: hold 5 s, seen through the BDC's D081 (read only), learned once ----
     const IDLE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const reply = (changes, base, did) => { const b = (base || IDLE).slice(); Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62].concat(did || [0xD0, 0x81], b); };
@@ -104,7 +116,7 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     await L.feed({ 12: 2 });                            // first reply after the switch: new idle
     for (let t = 0; t < 12; t++) await L.feed({ 3: 1, 12: 2 });   // 3 s
     await L.feed({ 12: 2 });
-    assert.strictEqual(L.fired(), 0, '3 s hold: nothing');
+    assert.strictEqual(L.fired(), 0, '3 s hold: nothing (4 s needed)');
     for (let t = 0; t < 22; t++) await L.feed({ 3: 1 });          // 5.25 s
     assert.strictEqual(L.fired(), 1, '5 s hold: xDrive off requested once');
     for (let t = 0; t < 30; t++) await L.feed({ 3: 1 });          // still held
@@ -162,5 +174,5 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     // The screen keeps reading the mode: the app loop calls xdrive.tick().
     assert(/xdrive\.tick\(\)/.test(fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/main.js'), 'utf8')), 'main loop polls DBE1 / DB32');
 
-    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 5 s hold (read-only) passed');
+    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only) passed');
 })().catch((e) => { console.error(e); process.exit(1); });
