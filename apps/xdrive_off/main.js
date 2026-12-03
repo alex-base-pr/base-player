@@ -66,7 +66,7 @@ function draw(cv, t, v, lv) {
     cv.fillRect(X0, 396, X1 - X0, 1, '#ffffff1a');
     const limLine = lv ? lv.text : 'xDrive OFF button';
     cv.text(limLine, cx, 444, 22, lv && lv.mode !== 'off' ? col(t, 'text', '#ffffff') : dim, { align: 'center', font: 'label' });
-    if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · D081 ' + lv.raw, cx, 482, 16, faint, { align: 'center', font: 'label' });
+    if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · ' + lv.did + ' ' + lv.raw, cx, 482, 16, faint, { align: 'center', font: 'label' });
 }
 
 // The last log lines, shown on the page by the Log button (the kit keeps the full log only

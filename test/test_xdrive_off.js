@@ -72,7 +72,7 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
 
     // ---- LIM: hold 5 s, seen through the BDC's D081 (read only), learned once ----
     const IDLE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    const reply = (changes) => { const b = IDLE.slice(); Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62, 0xD0, 0x81].concat(b); };
+    const reply = (changes, base, did) => { const b = (base || IDLE).slice(); Object.keys(changes || {}).forEach((i) => { b[i] = changes[i]; }); return [0x62].concat(did || [0xD0, 0x81], b); };
     const limRig = (values) => {
         let clock = 0, fired = 0, armed = true;
         const listeners = [], vals = Object.assign({}, values), calls = [];
@@ -81,7 +81,7 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
         const link = { available: true, read: async (addr, did) => { calls.push([addr, did]); return null; } };
         const lim = new LimTrigger({ log: quiet, settings }, { fire: () => { fired++; }, armed: () => armed, now: () => clock, link, setTimer: () => null });
         lim.start();
-        const feed = async (changes, ms) => { clock += ms || 250; lim.onReply(reply(changes)); await Promise.resolve(); await Promise.resolve(); };
+        const feed = async (changes, ms, base, did) => { clock += ms || 250; lim.onReply(reply(changes, base, did)); await Promise.resolve(); await Promise.resolve(); };
         return { lim, vals, calls, feed, fired: () => fired, setArmed: (a) => { armed = a; } };
     };
 
@@ -97,7 +97,7 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     await L.feed({});                                   // idle
     for (let t = 0; t < 8; t++) await L.feed({ 3: 1, 12: 2 });
     await L.feed({ 12: 2 });                            // released: byte 3 back, byte 12 stays (latch)
-    assert.strictEqual(L.vals.limSignature, '3=01', 'the latched byte is left out of the signature');
+    assert.strictEqual(L.vals.limSignature, 'D081:3=01', 'the latched byte is left out of the signature');
     assert.strictEqual(L.vals.limGesture, 'on', 'learning switches the gesture on');
 
     // On: a 5 s hold fires once; a shorter one does not.
@@ -117,13 +117,39 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     await L.lim.poll();
     assert.deepStrictEqual(L.calls, [], 'xDrive control off: no polling');
 
-    // A BDC without D081: the gesture says so and stops asking.
+    // A 0.2.x signature without a DID prefix still means D081.
+    L = limRig({ limGesture: 'on', limSignature: '3=01' });
+    assert.deepStrictEqual(L.lim.signature, [[3, 1]], 'old signature kept for D081');
+
+    // BDC_G05: D081 refused (7F 22 31) -> E4B4 LENKRAD_MFL_TASTEN, LIM = byte 15 (STAT_FGR_LIM), no learning.
+    const IDLE18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFD, 0xFD, 0xFD, 0, 0, 0];
+    const E4B4 = [0xE4, 0xB4];
+    L = limRig({ limGesture: 'on' });
+    L.lim.onReply([0x7F, 0x22, 0x31]);
+    assert.strictEqual(L.lim.did, 0xE4B4, 'D081 refused: E4B4 is tried next');
+    assert.notStrictEqual(L.lim.supported, false, 'one refusal is not the end');
+    await L.lim.poll();
+    assert.deepStrictEqual(L.calls[L.calls.length - 1], [0x40, 0xE4B4], 'the BDC is asked for E4B4');
+    await L.feed({}, 250, IDLE18, E4B4);                          // idle
+    for (let t = 0; t < 12; t++) await L.feed({ 15: 1 }, 250, IDLE18, E4B4);   // 3 s
+    await L.feed({}, 250, IDLE18, E4B4);
+    assert.strictEqual(L.fired(), 0, 'E4B4: 3 s hold does nothing');
+    for (let t = 0; t < 22; t++) await L.feed({ 15: 1 }, 250, IDLE18, E4B4);   // 5.25 s
+    assert.strictEqual(L.fired(), 1, 'E4B4: LIM held 5 s fires without learning');
+    for (let t = 0; t < 22; t++) await L.feed({ 5: 1 }, 250, IDLE18, E4B4);    // FGR OFF held
+    assert.strictEqual(L.fired(), 1, 'E4B4: another key does not fire');
+
+    // A BDC without either DID: the gesture says so and stops asking; a settings change checks again.
     L = limRig({ limGesture: 'learn' });
+    L.lim.onReply([0x7F, 0x22, 0x31]);
     L.lim.onReply([0x7F, 0x22, 0x31]);
     assert.strictEqual(L.lim.supported, false);
     assert(/does not report/.test(L.lim.view().text));
     L.calls.length = 0; await L.lim.poll();
     assert.deepStrictEqual(L.calls, [], 'refused: no more requests');
+    L.lim.settings.set('limGesture', 'on');
+    assert.strictEqual(L.lim.supported, null, 'a settings change checks the BDC again');
+    assert.strictEqual(L.lim.did, 0xD081);
 
     // The gesture goes through the same gate as the button: a fire while moving writes nothing.
     // (checked above: triggerOff() at 5 km/h sent no 2E)
