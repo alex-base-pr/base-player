@@ -15,52 +15,58 @@ const { DiagLink } = require('./diaglink');
 const { XDriveControl } = require('./xdrive');
 const { LimTrigger } = require('./lim_trigger');
 
-const W = 1920, H = 720;
+// The canvas screen's image is 1600 x 520 (the HMI draws the title bar and the button bar
+// around it). A bigger canvas is cropped: draw inside this page only.
+const W = 1600, H = 520, X0 = 60, X1 = 1540;
 
 function col(t, k, fb) { return (t && t[k]) || fb; }
 
 function draw(cv, t, v, lv) {
     cv.clear(col(t, 'bg0', '#0b0f14'));
     const cx = W / 2;
-    // title
-    cv.text('xDRIVE', cx, 90, 34, col(t, 'dim', '#9fb1c6'), { align: 'center', font: 'bold', spacing: 6 });
+    const dim = col(t, 'dim', '#9fb1c6'), faint = col(t, 'dim', '#55657a'), warn = col(t, 'warn', '#ffb44d');
+    cv.text('xDRIVE', cx, 52, 26, dim, { align: 'center', font: 'bold', spacing: 6 });
 
     // big mode word
-    const mode = v.mode === 'RWD' ? 'RWD' : v.mode === 'AWD' ? 'xDRIVE (AWD)' : v.mode === 'REQUESTED' ? 'SENT' : '—';
+    const mode = v.mode === 'RWD' ? 'RWD' : v.mode === 'AWD' ? 'xDRIVE (AWD)' : v.mode === 'REQUESTED' ? 'SENT' : '- - -';
     const modeCol = v.mode === 'RWD' ? col(t, 'accent', '#2f9bff')
         : v.mode === 'AWD' ? col(t, 'text', '#ffffff')
-            : v.mode === 'REQUESTED' ? col(t, 'ok', '#49d1a8') : col(t, 'dim', '#9fb1c6');
-    cv.text(mode, cx, 250, 120, modeCol, { align: 'center', font: 'bold', spacing: 2 });
+            : v.mode === 'REQUESTED' ? col(t, 'ok', '#49d1a8') : dim;
+    cv.text(mode, cx, 150, 96, modeCol, { align: 'center', font: 'bold', spacing: 2 });
 
     // status / note / blocker
     let status = v.note || v.blocker || (v.enabled ? 'Ready' : 'Turn on "xDrive control" in Settings');
-    let statusCol = v.noteType === 'warn' ? col(t, 'warn', '#ffb44d') : v.blocker ? col(t, 'warn', '#ffb44d') : col(t, 'dim', '#9fb1c6');
-    if (v.confirming && v.confirmWhat === 'off') { status = 'Press xDrive OFF again to confirm'; statusCol = col(t, 'warn', '#ffb44d'); }
-    if (v.busy) { status = 'Sending to the DSC...'; statusCol = col(t, 'dim', '#9fb1c6'); }
-    cv.text(status, cx, 340, 26, statusCol, { align: 'center', font: 'label' });
+    let statusCol = v.noteType === 'warn' || v.blocker ? warn : dim;
+    if (v.confirming && v.confirmWhat === 'off') { status = 'Press xDrive OFF again to confirm'; statusCol = warn; }
+    if (v.busy) { status = 'Sending to the DSC...'; statusCol = dim; }
+    cv.text(status, cx, 228, 26, statusCol, { align: 'center', font: 'label' });
 
-    // the gate checks
+    // the gate checks: one row of equal cells, a coloured dot before each label
+    // (the kit's fonts have no check / cross glyphs)
     const checks = Array.isArray(v.checks) ? v.checks : [];
-    let x = cx - ((checks.length - 1) * 230) / 2;
-    checks.forEach((c) => {
-        const cc = c.ok === true ? col(t, 'ok', '#49d1a8') : c.ok === false ? col(t, 'crit', '#ff5964') : col(t, 'dim', '#55657a');
-        // a coloured dot (the kit's fonts have no check / cross glyphs)
-        const w = cv.textWidth ? cv.textWidth(c.label, 20, { font: 'label' }) : c.label.length * 10;
-        cv.circle(x - w / 2 - 14, 433, c.ok === null ? 4 : 7, cc);
-        cv.text(c.label, x, 440, 20, cc, { align: 'center', font: 'label' });
-        x += 230;
-    });
+    if (checks.length) {
+        const cell = (X1 - X0) / checks.length;
+        const width = (s, z) => (cv.textWidth ? cv.textWidth(s, z, { font: 'label' }) : s.length * z * 0.5);
+        const size = checks.every((c) => width(c.label, 20) + 30 <= cell) ? 20 : 17;
+        checks.forEach((c, i) => {
+            const cc = c.ok === true ? col(t, 'ok', '#49d1a8') : c.ok === false ? col(t, 'crit', '#ff5964') : faint;
+            const gw = 22 + width(c.label, size), x = X0 + cell * i + (cell - gw) / 2;
+            cv.circle(x + 7, 300 - 7, c.ok === null ? 4 : 7, cc);
+            cv.text(c.label, x + 22, 300, size, cc, { font: 'label' });
+        });
+    }
 
     // variant line
     if (v.index) {
         const line = (v.unit || 'DSC') + ' ' + v.index + (v.tested ? ' · tested' : '') + (v.engineMayRun ? ' · engine-run OK' : '');
-        cv.text(line, cx, 500, 18, col(t, 'dim', '#55657a'), { align: 'center', font: 'label' });
+        cv.text(line, cx, 356, 18, faint, { align: 'center', font: 'label' });
     }
 
     // the LIM gesture: state, and the raw BDC D081 bytes while learning (what each button does)
+    cv.fillRect(X0, 396, X1 - X0, 1, '#ffffff1a');
     const limLine = lv ? lv.text : 'xDrive OFF button';
-    cv.text(limLine, cx, H - 80, 22, lv && lv.mode !== 'off' ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6'), { align: 'center', font: 'label' });
-    if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · D081 ' + lv.raw, cx, H - 44, 16, col(t, 'dim', '#55657a'), { align: 'center', font: 'label' });
+    cv.text(limLine, cx, 444, 22, lv && lv.mode !== 'off' ? col(t, 'text', '#ffffff') : dim, { align: 'center', font: 'label' });
+    if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · D081 ' + lv.raw, cx, 482, 16, faint, { align: 'center', font: 'label' });
 }
 
 mgu.run({
