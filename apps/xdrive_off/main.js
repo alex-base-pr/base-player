@@ -69,22 +69,56 @@ function draw(cv, t, v, lv) {
     if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · D081 ' + lv.raw, cx, 482, 16, faint, { align: 'center', font: 'label' });
 }
 
+// The last log lines, shown on the page by the Log button (the kit keeps the full log only
+// in a file on the head unit). Nothing here reads the VIN or ECU serials.
+const LOG_KEEP = 200, LOG_SHOW = 18;
+
+function tapLog(log, lines, changed) {
+    const out = {};
+    ['debug', 'info', 'warn', 'error'].forEach((lvl) => {
+        out[lvl] = (...a) => {
+            if (lvl !== 'debug') {
+                const d = new Date(), p2 = (n) => ('0' + n).slice(-2);
+                const msg = a.map((x) => (x && x.message) || String(x)).join(' ');
+                lines.push(p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + (lvl === 'info' ? '  ' : ' ' + lvl.toUpperCase() + ' ') + msg);
+                if (lines.length > LOG_KEEP) lines.splice(0, lines.length - LOG_KEEP);
+                changed();
+            }
+            return log[lvl] && log[lvl](...a);
+        };
+    });
+    return out;
+}
+
+function drawLog(cv, t, lines) {
+    cv.clear(col(t, 'bg0', '#0b0f14'));
+    cv.text('LOG  ·  last ' + Math.min(LOG_SHOW, lines.length) + ' of ' + lines.length + ' lines  ·  press Log again to go back', X0, 34, 18, col(t, 'dim', '#55657a'), { font: 'label' });
+    lines.slice(-LOG_SHOW).forEach((l, i) => {
+        const c = / WARN | ERROR /.test(l) ? col(t, 'warn', '#ffb44d') : /lim/i.test(l) ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6');
+        cv.text(l.length > 150 ? l.slice(0, 149) + '...' : l, X0, 70 + i * 25, 18, c, { font: 'label', literal: true });
+    });
+}
+
 mgu.run({
     async start(ctx) {
-        const { ui, settings, log } = ctx;
+        const { ui, settings } = ctx;
+        const lines = [];
+        let showLog = false, loop = null;
+        const log = tapLog(ctx.log, lines, () => { if (showLog && loop && loop.kick) loop.kick(); });
+        const actx = Object.create(ctx, { log: { value: log } });     // the app's modules log through the tap
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition']);
-        const xdrive = new XDriveControl(ctx, car);
-        const lim = new LimTrigger(ctx, { fire: () => xdrive.triggerOff(), armed: () => xdrive.enabled });
+        const xdrive = new XDriveControl(actx, car);
+        const lim = new LimTrigger(actx, { fire: () => xdrive.triggerOff(), armed: () => xdrive.enabled });
         lim.start();
 
-        let loop = null;
         const render = async () => {
             // DBE1 every 4 s and the front-axle torque (DB32) every 1 s: keeps RWD / AWD on screen current
             const r = xdrive.tick();
             if (r) r.then(repaint).catch((e) => log.error('xdrive', e));
             const t = ctx.theme ? ctx.theme() : {};
             const cv = (ctx.canvas && ctx.canvas(W, H)) || new Canvas(W, H);
-            draw(cv, t, xdrive.view(), lim.view());
+            if (showLog) drawLog(cv, t, lines);
+            else draw(cv, t, xdrive.view(), lim.view());
             await ui.image('MAIN_GFX', cv);
         };
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
@@ -92,6 +126,7 @@ mgu.run({
 
         ui.onClick('BTN_XOFF', act(() => xdrive.requestOff()));
         ui.onClick('BTN_XON', act(() => xdrive.requestOn()));
+        ui.onClick('BTN_LOG', () => { showLog = !showLog; repaint(); });
 
         loop = ctx.loop('MAIN', 20, render);
 
