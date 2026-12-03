@@ -10,11 +10,13 @@
  *   - BDC_G11: 0xD081 LENKRAD_MFL (14 one-byte fields, none named LIM);
  *   - BDC_G05 (no D081, answers 7F 22 31): 0xE4B4 LENKRAD_MFL_TASTEN, 18 one-byte fields, the
  *     16th (index 15) is STAT_FGR_LIM "Fahrgeschwindigkeitsregelungstaste LIM", 00 / 01 pressed.
+ *     The trigger is the cruise Cancel key, STAT_FGR_OFF (6th byte, index 5), not LIM: LIM turns
+ *     the speed limiter on, Cancel does nothing while the cruise control is off.
  * D081 is tried first, E4B4 when it is refused. This module polls every 250 ms through the kit's
  * ReadOnlyDiag, which can only send reads (no session, no write can leave through it).
  *
  * On E4B4 the LIM byte is known, so no learning is needed. On D081 it is not documented, so the
- * app LEARNS it once: Settings -> "LIM hold 5 s" -> Learn, then
+ * app LEARNS it once: Settings -> "Cancel hold 5 s" -> Learn, then
  * hold LIM ~3 s and release. The fields that changed while held AND went back on release
  * become the LIM signature (a field that stays set after release is a latch, not the button,
  * and is left out). Every change of the D081 bytes is logged ("lim D081 ..."), so the log
@@ -24,7 +26,9 @@
  */
 const BDC = 0x40;
 const DIDS = [0xD081, 0xE4B4];         // BDC_G11 LENKRAD_MFL, BDC_G05 LENKRAD_MFL_TASTEN
-const KNOWN = { 0xE4B4: [[15, 0x01]] }; // STAT_FGR_LIM = 01 (pressed)
+// The trigger key is Cancel (cruise OFF / interrupt): on its own it does nothing when the cruise
+// control is not running. LIM was dropped: it switches the speed limiter on.
+const KNOWN = { 0xE4B4: [[5, 0x01]] };  // STAT_FGR_OFF = 01 (pressed); STAT_FGR_LIM would be [15, 01]
 const DID_SGBD_INDEX = 0xF150;
 const POLL_MS = 250;
 const HOLD_MS = 5000;                  // hold LIM this long -> fire
@@ -141,11 +145,11 @@ class LimTrigger {
             }
             this.supported = false;
             this.note = 'This BDC does not report the steering-wheel buttons (NRC ' + hx(uds[2]) + ')';
-            this.log.warn('lim: BDC refused 22 ' + name + ' (7F 22 ' + hx(uds[2]) + ') - LIM gesture unavailable');
+            this.log.warn('lim: BDC refused 22 ' + name + ' (7F 22 ' + hx(uds[2]) + ') - Cancel gesture unavailable');
             return;
         }
         if (uds[0] !== 0x62 || uds[1] !== (did >> 8) || uds[2] !== (did & 0xFF)) return;
-        if (this.supported !== true) this.log.info('lim: BDC reports the MFL keys in ' + name + (KNOWN[did] ? ' (LIM byte known)' : ' (LIM byte to be learned)'));
+        if (this.supported !== true) this.log.info('lim: BDC reports the MFL keys in ' + name + (KNOWN[did] ? ' (Cancel byte known)' : ' (Cancel byte to be learned)'));
         this.supported = true;
         const bytes = uds.slice(3), now = this.now();
         if (!this.bytes || hexOf(bytes) !== hexOf(this.bytes)) this.log.info('lim ' + name + ' ' + hexOf(bytes));
@@ -162,19 +166,19 @@ class LimTrigger {
         const L = this.learn;
         if (!L || !L.heldAt) {
             // waiting for one change held LEARN_HOLD_MS
-            if (!diff.length) { this.learn = null; this.note = 'Hold LIM about 3 s, then release'; return; }
+            if (!diff.length) { this.learn = null; this.note = 'Hold Cancel about 3 s, then release'; return; }
             if (!L || L.key !== key) { this.learn = { key, candidate: diff, since: now, heldAt: 0 }; return; }
-            if (now - L.since >= LEARN_HOLD_MS) { L.heldAt = now; this.note = 'Got it · now release LIM'; this.log.info('lim: learn candidate ' + key); }
+            if (now - L.since >= LEARN_HOLD_MS) { L.heldAt = now; this.note = 'Got it · now release Cancel'; this.log.info('lim: learn candidate ' + key); }
             return;
         }
         // held: the fields that go back to idle on release are the button
         const back = L.candidate.filter((p) => bytes[p[0]] === this.idle[p[0]]);
         if (back.length) {
             const latched = L.candidate.filter((p) => back.indexOf(p) < 0);
-            this.log.info('lim: learned LIM = ' + formatSignature(back) + (latched.length ? ' (latched, left out: ' + formatSignature(latched) + ')' : ''));
+            this.log.info('lim: learned Cancel = ' + formatSignature(back) + (latched.length ? ' (latched, left out: ' + formatSignature(latched) + ')' : ''));
             this.settings.set(SIGNATURE, didHex(this.did) + ':' + formatSignature(back));
             this.settings.set(SETTING, 'on');                     // resets learn / idle through onChange
-            this.note = 'LIM learned · hold LIM 5 s for xDrive off';
+            this.note = 'Cancel learned · hold Cancel 5 s for xDrive off';
         } else if (now - L.heldAt >= LEARN_RELEASE_MS) {
             this.log.warn('lim: learn failed - ' + L.key + ' did not go back after release (a latch, not the button)');
             this.learn = null;
@@ -186,12 +190,12 @@ class LimTrigger {
         const sig = this.signature;
         const down = !!sig && sig.every((p) => bytes[p[0]] === p[1]);
         if (!down) { this.downAt = 0; return; }
-        if (!this.downAt) { this.downAt = now; this.log.info('lim: LIM down'); }
+        if (!this.downAt) { this.downAt = now; this.log.info('lim: Cancel down'); }
         if (now < this.blockedUntil || this.firedFor === this.downAt) return;
         if (now - this.downAt >= HOLD_MS) {
             this.firedFor = this.downAt;
             this.blockedUntil = now + REARM_MS;
-            this.log.info('lim: LIM held ' + (now - this.downAt) + ' ms -> xDrive off');
+            this.log.info('lim: Cancel held ' + (now - this.downAt) + ' ms -> xDrive off');
             Promise.resolve().then(() => this.fire()).catch((e) => this.log.error('lim fire', e));
         }
     }
@@ -204,12 +208,12 @@ class LimTrigger {
         const sig = this.signature;
         let text;
         if (this.supported === false) text = this.note;
-        else if (this.mode === 'off') text = 'LIM gesture off (Settings)';
-        else if (this.mode === 'learn') text = this.note || 'Learn: hold LIM about 3 s, then release';
+        else if (this.mode === 'off') text = 'Cancel gesture off (Settings)';
+        else if (this.mode === 'learn') text = this.note || 'Learn: hold Cancel about 3 s, then release';
         else if (this.supported === null) text = 'Looking for the steering-wheel buttons in the BDC...';
-        else if (!sig) text = 'LIM not learned yet · Settings > LIM hold 5 s > Learn';
-        else if (this.downAt) text = 'LIM held ' + Math.min(5, Math.floor((this.now() - this.downAt) / 1000)) + ' / 5 s';
-        else text = this.note || 'Hold LIM 5 s for xDrive off';
+        else if (!sig) text = 'Cancel not learned yet · Settings > Cancel hold 5 s > Learn';
+        else if (this.downAt) text = 'Cancel held ' + Math.min(5, Math.floor((this.now() - this.downAt) / 1000)) + ' / 5 s';
+        else text = this.note || 'Hold Cancel 5 s for xDrive off';
         return { mode: this.mode, learned: !!sig, text, bdc: this.bdcIndex, did: didHex(this.did), raw: this.bytes ? hexOf(this.bytes) : null };
     }
 }

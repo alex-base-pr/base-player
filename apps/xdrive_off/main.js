@@ -3,7 +3,7 @@
  * xDrive Off - standalone app.
  * Sends the DSC LMV_FUNKTION write (DBE1) to take xDrive to RWD while the car is stationary
  * (no Park required: "Stationary" is the hard gate, enforced inside xdrive.js). Behind the
- * "xDrive control" setting (default Off). Optional LIM-button gesture via lim_trigger.js.
+ * "xDrive control" setting (default Off). Optional cruise Cancel-key gesture (hold 5 s) via lim_trigger.js.
  *
  * xdrive.js and diaglink.js are from cauliflowermossgrape/idrive7-apps (GPL-3.0); lim_trigger.js
  * and this file are new. The whole app is GPL-3.0-or-later. See NOTICE.

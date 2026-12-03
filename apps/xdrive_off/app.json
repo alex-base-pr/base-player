@@ -1,8 +1,8 @@
 {
   "id": "xdrive_off",
   "title": "xDrive Off",
-  "description": "Standalone xDrive-off for BMW MGU ID7 (DSC LMV_FUNKTION, DBE1). Sends xDrive to RWD over the car's own diagnostic link while stationary (no Park required - standstill is the gate). Experimental, behind its own setting. Optional LIM gesture: hold LIM 5 s (the BDC's MFL key status, DID D081, read every 250 ms; learned once in Settings). Returns after an ignition cycle, or with the xDrive-on button on supported DSC variants. Derived from cauliflowermossgrape/idrive7-apps (GPL-3.0).",
-  "version": "0.2.3",
+  "description": "Standalone xDrive-off for BMW MGU ID7 (DSC LMV_FUNKTION, DBE1). Sends xDrive to RWD over the car's own diagnostic link while stationary (no Park required - standstill is the gate). Experimental, behind its own setting. Optional gesture: hold the cruise Cancel key 5 s (the BDC's MFL key status, DID E4B4 or D081, read every 250 ms). Returns after an ignition cycle, or with the xDrive-on button on supported DSC variants. Derived from cauliflowermossgrape/idrive7-apps (GPL-3.0).",
+  "version": "0.3.0",
   "vendor": "custom",
   "loggingId": "OAX1",
   "iconGlyph": "car",
@@ -82,7 +82,7 @@
     },
     {
       "key": "limGesture",
-      "label": "LIM hold 5 s",
+      "label": "Cancel hold 5 s",
       "type": "choice",
       "default": "off",
       "options": [
@@ -92,11 +92,11 @@
         ],
         [
           "learn",
-          "Learn · hold LIM 3 s, release"
+          "Learn · hold Cancel 3 s, release"
         ],
         [
           "on",
-          "On · hold LIM 5 s = xDrive off"
+          "On · hold Cancel 5 s = xDrive off"
         ]
       ]
     }

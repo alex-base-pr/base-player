@@ -121,7 +121,7 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     L = limRig({ limGesture: 'on', limSignature: '3=01' });
     assert.deepStrictEqual(L.lim.signature, [[3, 1]], 'old signature kept for D081');
 
-    // BDC_G05: D081 refused (7F 22 31) -> E4B4 LENKRAD_MFL_TASTEN, LIM = byte 15 (STAT_FGR_LIM), no learning.
+    // BDC_G05: D081 refused (7F 22 31) -> E4B4 LENKRAD_MFL_TASTEN, Cancel = byte 5 (STAT_FGR_OFF), no learning.
     const IDLE18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFD, 0xFD, 0xFD, 0, 0, 0];
     const E4B4 = [0xE4, 0xB4];
     L = limRig({ limGesture: 'on' });
@@ -131,13 +131,14 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     await L.lim.poll();
     assert.deepStrictEqual(L.calls[L.calls.length - 1], [0x40, 0xE4B4], 'the BDC is asked for E4B4');
     await L.feed({}, 250, IDLE18, E4B4);                          // idle
-    for (let t = 0; t < 12; t++) await L.feed({ 15: 1 }, 250, IDLE18, E4B4);   // 3 s
+    for (let t = 0; t < 12; t++) await L.feed({ 5: 1 }, 250, IDLE18, E4B4);    // Cancel 3 s
     await L.feed({}, 250, IDLE18, E4B4);
     assert.strictEqual(L.fired(), 0, 'E4B4: 3 s hold does nothing');
-    for (let t = 0; t < 22; t++) await L.feed({ 15: 1 }, 250, IDLE18, E4B4);   // 5.25 s
-    assert.strictEqual(L.fired(), 1, 'E4B4: LIM held 5 s fires without learning');
-    for (let t = 0; t < 22; t++) await L.feed({ 5: 1 }, 250, IDLE18, E4B4);    // FGR OFF held
-    assert.strictEqual(L.fired(), 1, 'E4B4: another key does not fire');
+    for (let t = 0; t < 22; t++) await L.feed({ 5: 1 }, 250, IDLE18, E4B4);    // Cancel 5.25 s
+    assert.strictEqual(L.fired(), 1, 'E4B4: Cancel (FGR_OFF) held 5 s fires without learning');
+    await L.feed({}, 250, IDLE18, E4B4);
+    for (let t = 0; t < 22; t++) await L.feed({ 15: 1 }, 250, IDLE18, E4B4);   // LIM held
+    assert.strictEqual(L.fired(), 1, 'E4B4: LIM (limiter) does not fire');
 
     // A BDC without either DID: the gesture says so and stops asking; a settings change checks again.
     L = limRig({ limGesture: 'learn' });
@@ -161,5 +162,5 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     // The screen keeps reading the mode: the app loop calls xdrive.tick().
     assert(/xdrive\.tick\(\)/.test(fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/main.js'), 'utf8')), 'main loop polls DBE1 / DB32');
 
-    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, LIM learn + 5 s hold (read-only) passed');
+    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 5 s hold (read-only) passed');
 })().catch((e) => { console.error(e); process.exit(1); });
