@@ -73,13 +73,17 @@ function draw(cv, t, v, lv) {
 // in a file on the head unit). Nothing here reads the VIN or ECU serials.
 const LOG_KEEP = 200, LOG_SHOW = 18;
 
+// The DSC / LMV reads traced for a minute after a switch (2 lines a second) would push the
+// steering-wheel lines out of the on-screen log: they still go to the app log, not to the screen.
+const pollNoise = (msg) => /^UDS -> \S+: 22 /.test(msg) || /^xdrive-diagnostic .*"event":"uds_result".*"request":"22/.test(msg);
+
 function tapLog(log, lines, changed) {
     const out = {};
     ['debug', 'info', 'warn', 'error'].forEach((lvl) => {
         out[lvl] = (...a) => {
-            if (lvl !== 'debug') {
+            const msg = a.map((x) => (x && x.message) || String(x)).join(' ');
+            if (lvl !== 'debug' && !(lvl === 'info' && pollNoise(msg))) {
                 const d = new Date(), p2 = (n) => ('0' + n).slice(-2);
-                const msg = a.map((x) => (x && x.message) || String(x)).join(' ');
                 lines.push(p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + (lvl === 'info' ? '  ' : ' ' + lvl.toUpperCase() + ' ') + msg);
                 if (lines.length > LOG_KEEP) lines.splice(0, lines.length - LOG_KEEP);
                 changed();
