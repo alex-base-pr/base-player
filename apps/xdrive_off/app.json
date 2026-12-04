@@ -1,8 +1,8 @@
 {
   "id": "xdrive_off",
   "title": "xDrive Off",
-  "description": "Standalone xDrive-off for BMW MGU ID7 (DSC LMV_FUNKTION, DBE1). Sends xDrive to RWD over the car's own diagnostic link while stationary (no Park required - standstill is the gate). Experimental, behind its own setting. Optional gesture: hold the cruise Cancel key 4 s (xDrive off, again: back on) (the BDC's MFL key status, DID E4B4 or D081, read every 250 ms). Returns after an ignition cycle, or with the xDrive-on button on supported DSC variants. Derived from cauliflowermossgrape/idrive7-apps (GPL-3.0).",
-  "version": "0.3.2",
+  "description": "Standalone xDrive-off for BMW MGU ID7 (DSC LMV_FUNKTION, DBE1). Sends xDrive to RWD over the car's own diagnostic link while stationary (no Park required - standstill is the gate). Experimental, behind its own setting. Optional gesture: hold the cruise Cancel key 4 s (xDrive off, again: back on) (the BDC's MFL key status, DID E4B4 or D081, read every 250 ms). Optional: Sport+ = RWD (Sport+ chosen: xDrive off at the next stop, Sport+ left: back on; read from the driving mode the car already sends). Returns after an ignition cycle, or with the xDrive-on button on supported DSC variants. Derived from cauliflowermossgrape/idrive7-apps (GPL-3.0).",
+  "version": "0.4.0",
   "vendor": "custom",
   "loggingId": "OAX1",
   "iconGlyph": "car",
@@ -36,6 +36,14 @@
     },
     "de.bmw.infrastructure.VehicleCondition": {
       "VehicleCondition": "s"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "Sport+ = RWD: the driving mode",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
+    },
+    "de.bmw.chassis.VehicleStabilizationManagement": {
+      "_optional": "Sport+ = RWD: the DSC's state, logged only",
+      "StabilizationManagement": "s"
     }
   },
   "screens": [
@@ -97,6 +105,22 @@
         [
           "on",
           "On · hold Cancel 4 s = xDrive off / on"
+        ]
+      ]
+    },
+    {
+      "key": "sportAuto",
+      "label": "Sport+ = RWD",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Off"
+        ],
+        [
+          "on",
+          "On · Sport+: xDrive off at a stop, left: back on"
         ]
       ]
     }

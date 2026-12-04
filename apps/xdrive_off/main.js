@@ -14,6 +14,7 @@ const Car = require('./kit/car');
 const { DiagLink } = require('./diaglink');
 const { XDriveControl } = require('./xdrive');
 const { LimTrigger } = require('./lim_trigger');
+const { SportAuto } = require('./sport_auto');
 
 // The canvas screen's image is 1600 x 520 (the HMI draws the title bar and the button bar
 // around it). A bigger canvas is cropped: draw inside this page only.
@@ -21,7 +22,7 @@ const W = 1600, H = 520, X0 = 60, X1 = 1540;
 
 function col(t, k, fb) { return (t && t[k]) || fb; }
 
-function draw(cv, t, v, lv) {
+function draw(cv, t, v, lv, av) {
     cv.clear(col(t, 'bg0', '#0b0f14'));
     const cx = W / 2;
     const dim = col(t, 'dim', '#9fb1c6'), faint = col(t, 'dim', '#55657a'), warn = col(t, 'warn', '#ffb44d');
@@ -67,6 +68,7 @@ function draw(cv, t, v, lv) {
     const limLine = lv ? lv.text : 'xDrive OFF button';
     cv.text(limLine, cx, 444, 22, lv && lv.mode !== 'off' ? col(t, 'text', '#ffffff') : dim, { align: 'center', font: 'label' });
     if (lv && lv.mode === 'learn' && lv.raw) cv.text('BDC ' + (lv.bdc || '?') + ' · ' + lv.did + ' ' + lv.raw, cx, 482, 16, faint, { align: 'center', font: 'label' });
+    else if (av) cv.text(av.text, cx, 482, 18, faint, { align: 'center', font: 'label' });
 }
 
 // The last log lines, shown on the page by the Log button (the kit keeps the full log only
@@ -98,7 +100,7 @@ function drawLog(cv, t, lines) {
     cv.clear(col(t, 'bg0', '#0b0f14'));
     cv.text('LOG  ·  last ' + Math.min(LOG_SHOW, lines.length) + ' of ' + lines.length + ' lines  ·  press Log again to go back', X0, 34, 18, col(t, 'dim', '#55657a'), { font: 'label' });
     lines.slice(-LOG_SHOW).forEach((l, i) => {
-        const c = / WARN | ERROR /.test(l) ? col(t, 'warn', '#ffb44d') : /lim/i.test(l) ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6');
+        const c = / WARN | ERROR /.test(l) ? col(t, 'warn', '#ffb44d') : /lim|auto/i.test(l) ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6');
         cv.text(l.length > 150 ? l.slice(0, 149) + '...' : l, X0, 70 + i * 25, 18, c, { font: 'label', literal: true });
     });
 }
@@ -112,6 +114,7 @@ mgu.run({
         const actx = Object.create(ctx, { log: { value: log } });     // the app's modules log through the tap
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition']);
         const xdrive = new XDriveControl(actx, car);
+        const auto = new SportAuto(actx, { xdrive });
         const lim = new LimTrigger(actx, { fire: () => xdrive.triggerToggle(), armed: () => xdrive.enabled });
 
         const render = async () => {
@@ -121,7 +124,7 @@ mgu.run({
             const t = ctx.theme ? ctx.theme() : {};
             const cv = (ctx.canvas && ctx.canvas(W, H)) || new Canvas(W, H);
             if (showLog) drawLog(cv, t, lines);
-            else draw(cv, t, xdrive.view(), lim.view());
+            else draw(cv, t, xdrive.view(), lim.view(), auto.view());
             await ui.image('MAIN_GFX', cv);
         };
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
@@ -148,6 +151,7 @@ mgu.run({
         await render();
         // the BDC is polled only now: the page is up and the DSC identified (both share the diagnostic link)
         setTimeout(() => lim.start(), 3000);
+        setTimeout(() => auto.start().catch((e) => log.error('auto', e)), 3000);
         log.info('xdrive_off ready (link=' + (link && link.available ? 'up' : 'down') + ')');
     },
 });

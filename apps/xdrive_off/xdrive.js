@@ -487,25 +487,32 @@ class XDriveControl {
     /** A deliberate external trigger (e.g. the LIM-button gesture) = the confirm itself.
      * Runs the SAME gate (blocker: link up, DSC answering, live data, Stationary) and sends
      * the one DBE1 write. Never fires while moving - Stationary (speed < 0.5) is in blocker(). */
-    async triggerOff() {
+    async triggerOff(via) {
+        via = via || 'lim-trigger';
         const why = this.blocker();
-        if (why) { this._diagnostic('blocked', { reason: why, via: 'lim-trigger' }); this.note = why; this.noteType = 'warn'; return; }
-        this._diagnostic('lim_trigger_fire', {});
+        if (why) { this._diagnostic('blocked', { reason: why, via }); this.note = why; this.noteType = 'warn'; return; }
+        this._diagnostic(via === 'lim-trigger' ? 'lim_trigger_fire' : 'auto_fire', { command: 'off', via });
         await this._request('off');     // first call arms the confirm
         return this._request('off');    // second call sends, re-checking the gate
     }
 
+    /** xDrive back on (where the DSC offers it), through the same gate. */
+    async triggerOn(via) {
+        via = via || 'lim-trigger';
+        const why = this.blocker() || (this.onAvailable() ? null : 'xDrive on is not offered on this DSC · it returns after an ignition cycle');
+        if (why) { this._diagnostic('blocked', { reason: why, via }); this.note = why; this.noteType = 'warn'; return; }
+        this._diagnostic(via === 'lim-trigger' ? 'lim_trigger_fire' : 'auto_fire', { command: 'on', via });
+        await this._request('on');      // first call arms the confirm
+        return this._request('on');     // second call sends, re-checking the gate
+    }
+
+    /** xDrive is off: this app's off was accepted (until xDrive reads back on), or the car reads RWD. */
+    isOff() { return this.requested === true || this.view().mode === 'RWD'; }
+
     /** The steering-wheel gesture: xDrive off when it is on, back on when it is off (RWD now, or
      * off requested in this ignition cycle). The same gate as triggerOff(): never while moving. */
     async triggerToggle() {
-        const v = this.view();
-        const isOff = this.requested === true || v.mode === 'RWD';   // requested: this app's off was accepted, until xDrive reads back on
-        if (!isOff) return this.triggerOff();
-        const why = this.blocker() || (this.onAvailable() ? null : 'xDrive on is not offered on this DSC · it returns after an ignition cycle');
-        if (why) { this._diagnostic('blocked', { reason: why, via: 'lim-trigger' }); this.note = why; this.noteType = 'warn'; return; }
-        this._diagnostic('lim_trigger_fire', { command: 'on' });
-        await this._request('on');      // first call arms the confirm
-        return this._request('on');     // second call sends, re-checking the gate
+        return this.isOff() ? this.triggerOn('lim-trigger') : this.triggerOff('lim-trigger');
     }
 
     async _request(what) {

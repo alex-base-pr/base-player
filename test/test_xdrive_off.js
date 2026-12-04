@@ -174,5 +174,60 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
     // The screen keeps reading the mode: the app loop calls xdrive.tick().
     assert(/xdrive\.tick\(\)/.test(fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/main.js'), 'utf8')), 'main loop polls DBE1 / DB32');
 
-    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only) passed');
+    // Sport+ = RWD: off by default; Sport+ -> off at the next stop (never while moving), left -> back on
+    // only if it switched it off; one attempt per change; DSC values only logged.
+    {
+        const { SportAuto, isSportPlus } = require('../apps/xdrive_off/sport_auto');
+        assert.strictEqual(isSportPlus(2), true); assert.strictEqual(isSportPlus('SPORT_EXPERT'), true);
+        assert.strictEqual(isSportPlus(23), true); assert.strictEqual(isSportPlus(1), false);
+        assert.strictEqual(isSportPlus(0), null); assert.strictEqual(isSportPlus(63), null);
+        const mk = (setting) => {
+            const vals = { sportAuto: setting }, listeners = [], lines = [];
+            const X = { off: false, moving: false, sent: [], accept: true, note: null,
+                blocker() { return this.moving ? 'Needs: stationary' : null; },
+                isOff() { return this.off; },
+                async triggerOff(via) { this.sent.push('off ' + via); if (this.accept) this.off = true; },
+                async triggerOn(via) { this.sent.push('on ' + via); if (this.accept) this.off = false; } };
+            const ctx = { log: { info: (l) => lines.push(l), warn: (l) => lines.push(l), error() {} },
+                settings: { get: (k) => vals[k], set: (k, v) => { vals[k] = v; listeners.forEach((f) => f(k, v)); }, onChange: (f) => listeners.push(f) } };
+            const a = new SportAuto(ctx, { xdrive: X, setTimer: () => null });
+            return { a, X, ctx, lines };
+        };
+        let S = mk(undefined);
+        await S.a.start(); S.a.onMode(1); S.a.onMode(2); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'Sport+ = RWD off: nothing sent');
+
+        S = mk('on'); await S.a.start();
+        S.a.onMode(1); S.X.moving = true; S.a.onMode(2); await S.a.tick(); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'Sport+ while moving: sent');
+        S.X.moving = false; await S.a.tick(); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'Sport+: off once at the stop');
+        S.a.onMode(1); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto', 'on sport-auto'], 'Sport+ left: back on');
+
+        // xDrive already off by hand: Sport+ sends nothing, leaving it does not switch it on
+        S = mk('on'); await S.a.start(); S.X.off = true;
+        S.a.onMode(1); S.a.onMode(2); await S.a.tick(); S.a.onMode(1); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'already off: sent');
+
+        // refused: one attempt, not repeated
+        S = mk('on'); await S.a.start(); S.X.accept = false;
+        S.a.onMode(1); S.a.onMode(2); await S.a.tick(); await S.a.tick(); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'refused: repeated');
+        assert(/not taken/.test(S.a.view().text), S.a.view().text);
+
+        // Sport+ and back before the stop: nothing sent
+        S = mk('on'); await S.a.start(); S.X.moving = true;
+        S.a.onMode(1); S.a.onMode(2); S.a.onMode(1); S.X.moving = false; await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'Sport+ and back while moving: sent');
+
+        // DSC qualifiers: logged on change only
+        S.a.onDsc({ qualifierFunctionASC: 0, qualifierFunctionFDR: 0 }); S.a.onDsc({ qualifierFunctionASC: 0, qualifierFunctionFDR: 0 });
+        S.a.onDsc({ qualifierFunctionASC: 2, qualifierFunctionFDR: 1 });
+        assert.strictEqual(S.lines.filter((l) => /^auto: DSC/.test(l)).length, 2);
+        const autoSrc = fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/sport_auto.js'), 'utf8');
+        assert(!/require\('\.\/(kit\/diag|diaglink|kit\/readonly-diag)'\)/.test(autoSrc), 'sport_auto asks no control unit');
+    }
+
+    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only), Sport+ = RWD at a stop passed');
 })().catch((e) => { console.error(e); process.exit(1); });
