@@ -25,12 +25,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # xdrive_off needs the newer kit (diag replyTo, the vehicle 'condition' signal).
 KITS = {
     'base_player': ('9b5e9cf8a49399939d51d3458fb29b6a3cec8346', '153634148de77dfa88b21a3c7d9c1afd6d27ad528f932f79f98666e02dfeb150'),
-    'xdrive_off': ('5389accf3041b6f1cee17fb6a443a006b39b298b', '6a14ae8871ff6109dba01e00aeb3445423cba185d01f83eb2352059768756fe9'),
+    'xdrive_off': ('fa3889af1030acb8815f093da8415757c0aafe51', '67ba6ad0276f25c504a2eb80dc386d73aa15d7c45ce3578270e1209962d32d58'),
 }
 KIT_COMMIT, KIT_SHA256 = KITS['base_player']
 KIT_URL = 'https://codeload.github.com/cauliflowermossgrape/idrive7-apps/tar.gz/'
 ARCHIVE_LIMIT = 64 * 1024 * 1024
-TREE_LIMIT = 32 * 1024 * 1024
+TREE_LIMIT = 48 * 1024 * 1024   # the kit carries its translations (~27 MB) since Nov 2026
 
 
 def kit_archive(destination, commit=KIT_COMMIT, sha256=KIT_SHA256):
