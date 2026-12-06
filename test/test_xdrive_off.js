@@ -181,8 +181,9 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
         assert.strictEqual(isSportPlus(2), true); assert.strictEqual(isSportPlus('SPORT_EXPERT'), true);
         assert.strictEqual(isSportPlus(23), true); assert.strictEqual(isSportPlus(1), false);
         assert.strictEqual(isSportPlus(0), null); assert.strictEqual(isSportPlus(63), null);
-        const mk = (setting) => {
-            const vals = { sportAuto: setting }, listeners = [], lines = [];
+        let T = 0;
+        const mk = (setting, extra) => {
+            const vals = Object.assign({ sportAuto: setting }, extra || {}), listeners = [], lines = [];
             const X = { off: false, moving: false, sent: [], accept: true, note: null,
                 blocker() { return this.moving ? 'Needs: stationary' : null; },
                 isOff() { return this.off; },
@@ -190,8 +191,8 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
                 async triggerOn(via) { this.sent.push('on ' + via); if (this.accept) this.off = false; } };
             const ctx = { log: { info: (l) => lines.push(l), warn: (l) => lines.push(l), error() {} },
                 settings: { get: (k) => vals[k], set: (k, v) => { vals[k] = v; listeners.forEach((f) => f(k, v)); }, onChange: (f) => listeners.push(f) } };
-            const a = new SportAuto(ctx, { xdrive: X, setTimer: () => null });
-            return { a, X, ctx, lines };
+            const a = new SportAuto(ctx, { xdrive: X, setTimer: () => null, now: () => T });
+            return { a, X, ctx, lines, vals };
         };
         let S = mk(undefined);
         await S.a.start(); S.a.onMode(1); S.a.onMode(2); await S.a.tick();
@@ -225,9 +226,49 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
         S.a.onDsc({ qualifierFunctionASC: 0, qualifierFunctionFDR: 0 }); S.a.onDsc({ qualifierFunctionASC: 0, qualifierFunctionFDR: 0 });
         S.a.onDsc({ qualifierFunctionASC: 2, qualifierFunctionFDR: 1 });
         assert.strictEqual(S.lines.filter((l) => /^auto: DSC/.test(l)).length, 2);
+        // Sport+ and DSC off: Sport+ alone sends nothing, DSC off (learned) with it does; DSC back on -> on
+        const dsc = (asc, fdr) => ({ qualifierFunctionASC: asc, qualifierFunctionFDR: fdr });
+        S = mk('dscoff', { dscOffSignature: '3/2' }); await S.a.start();
+        S.a.onDsc(dsc(0, 0)); S.a.onMode(1); S.a.onMode(2); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'Sport+ with DSC on: sent');
+        S.a.onDsc(dsc(3, 2)); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'Sport+ and DSC off: off');
+        assert(/\(off\)/.test(S.a.view().text), S.a.view().text);
+        S.a.onDsc(dsc(0, 0)); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto', 'on sport-auto'], 'DSC back on: on');
+        S.a.onDsc(dsc(3, 2)); await S.a.tick(); S.a.onMode(1); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto', 'on sport-auto', 'off sport-auto', 'on sport-auto'], 'DSC off again, then Sport+ left: off, on');
+        S = mk('dscoff', { dscOffSignature: '3/2' }); await S.a.start();
+        S.a.onDsc(dsc(3, 2)); S.a.onMode(1); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'DSC off without Sport+: sent');
+        // dscoff not learned: nothing, and the page says so
+        S = mk('dscoff'); await S.a.start(); S.a.onDsc(dsc(3, 2)); S.a.onMode(2); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, [], 'not learned: sent'); assert(/learn DSC off first/.test(S.a.view().text));
+
+        // learning: DSC on at start, the button held -> the new pair held 2 s is DSC off, then dscoff
+        T = 0; S = mk('on'); await S.a.start(); S.a.onDsc(dsc(0, 0));
+        S.ctx.settings.set('sportAuto', 'learnDsc');
+        T = 1000; S.a.onDsc(dsc(3, 2)); T = 2500; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, undefined, 'learned before 2 s');
+        T = 3100; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, '3/2'); assert.strictEqual(S.vals.sportAuto, 'dscoff');
+        assert.deepStrictEqual(S.X.sent, [], 'learning sends nothing');
+        // a short flick that goes back is not learned
+        T = 0; S = mk('learnDsc'); await S.a.start(); S.a.onDsc(dsc(0, 0));
+        T = 100; S.a.onDsc(dsc(1, 0)); T = 600; S.a.onDsc(dsc(0, 0)); T = 5000; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, undefined, 'a flick learned');
+        // started with DSC already off, then switched on: the start pair (DSC on after a car start) is not learned
+        T = 0; S = mk('on'); await S.a.start(); S.a.onDsc(dsc(0, 0)); S.a.onDsc(dsc(3, 2));
+        S.ctx.settings.set('sportAuto', 'learnDsc'); T = 100; S.a.onDsc(dsc(0, 0)); T = 3000; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, undefined, 'DSC on learned as off');
+        assert(/Not learned/.test(S.a.view().text), S.a.view().text);
+        // no change of the pair at all: nothing learned, xDrive untouched
+        T = 0; S = mk('learnDsc'); await S.a.start(); S.a.onDsc(dsc(0, 0)); T = 60000; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, undefined); assert.deepStrictEqual(S.X.sent, []);
+
         const autoSrc = fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/sport_auto.js'), 'utf8');
         assert(!/require\('\.\/(kit\/diag|diaglink|kit\/readonly-diag)'\)/.test(autoSrc), 'sport_auto asks no control unit');
     }
 
-    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only), Sport+ = RWD at a stop passed');
+    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only), Sport+ = RWD at a stop (also with DSC off, learned) passed');
 })().catch((e) => { console.error(e); process.exit(1); });
