@@ -399,6 +399,8 @@ class XDriveControl {
         const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null);
         return { demo: false, rpm: num(d.rpm), speed: num(d.speed), stage: d.stage, condition: num(d.condition) };
     }
+    /** VehicleCondition (7 ignition on, 10 READY, ...); null in demo or without the signal. */
+    condition() { const d = this._live(); return d.demo ? null : d.condition; }
     /** Drive-ready (READY): a hybrid can be ready with the engine stopped. Unknown without the signal. */
     driveReady() { const d = this._live(); return !d.demo && d.condition !== null ? d.condition === READY || d.condition === READY_START : null; }
     /** The engine runs, or the car is drive-ready (the DSC reports the mode then). */

@@ -228,41 +228,77 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
         assert.strictEqual(S.lines.filter((l) => /^auto: DSC/.test(l)).length, 2);
         // Sport+ and DSC off: Sport+ alone sends nothing, DSC off (learned) with it does; DSC back on -> on
         const dsc = (asc, fdr) => ({ qualifierFunctionASC: asc, qualifierFunctionFDR: fdr });
-        S = mk('dscoff', { dscOffSignature: '3/2' }); await S.a.start();
+        const learned = JSON.stringify({ on: [0, 0], off: [3, 2] });
+        S = mk('dscoff', { dscOffSignature: learned }); await S.a.start();
         S.a.onDsc(dsc(0, 0)); S.a.onMode(1); S.a.onMode(2); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, [], 'Sport+ with DSC on: sent');
         S.a.onDsc(dsc(3, 2)); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'Sport+ and DSC off: off');
         assert(/\(off\)/.test(S.a.view().text), S.a.view().text);
+        // a transient value (an intervention) keeps DSC off: nothing flips at the stop
+        S.a.onDsc(dsc(4, 2)); await S.a.tick(); S.a.onDsc(dsc(3, 2)); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'transient DSC value flipped xDrive');
         S.a.onDsc(dsc(0, 0)); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, ['off sport-auto', 'on sport-auto'], 'DSC back on: on');
         S.a.onDsc(dsc(3, 2)); await S.a.tick(); S.a.onMode(1); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, ['off sport-auto', 'on sport-auto', 'off sport-auto', 'on sport-auto'], 'DSC off again, then Sport+ left: off, on');
-        S = mk('dscoff', { dscOffSignature: '3/2' }); await S.a.start();
+        S = mk('dscoff', { dscOffSignature: learned }); await S.a.start();
         S.a.onDsc(dsc(3, 2)); S.a.onMode(1); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, [], 'DSC off without Sport+: sent');
+        // only the fields that differ count: FDR changing alone means nothing when only ASC was learned
+        S = mk('dscoff', { dscOffSignature: JSON.stringify({ on: [0, 1], off: [3, 1] }) }); await S.a.start();
+        S.a.onMode(2); S.a.onDsc(dsc(3, 5)); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'ASC-only signature: FDR mattered');
+        // values as names or numbers, any case: the same
+        S = mk('dscoff', { dscOffSignature: JSON.stringify({ on: ['asc_on', 0], off: ['ASC_OFF', 2] }) }); await S.a.start();
+        S.a.onMode(2); S.a.onDsc(dsc(' asc_off ', '2')); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'normalised values did not match');
+        // a 0.5.0 signature (the off pair only) still works by exact match
+        S = mk('dscoff', { dscOffSignature: '3/2' }); await S.a.start();
+        S.a.onMode(2); S.a.onDsc(dsc(0, 0)); await S.a.tick(); S.a.onDsc(dsc(3, 2)); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], '0.5.0 signature');
         // dscoff not learned: nothing, and the page says so
         S = mk('dscoff'); await S.a.start(); S.a.onDsc(dsc(3, 2)); S.a.onMode(2); await S.a.tick();
         assert.deepStrictEqual(S.X.sent, [], 'not learned: sent'); assert(/learn DSC off first/.test(S.a.view().text));
 
-        // learning: DSC on at start, the button held -> the new pair held 2 s is DSC off, then dscoff
+        // learning: DSC on, the button held through DTC (2.5 s) to DSC OFF: DSC OFF is kept, not DTC
         T = 0; S = mk('on'); await S.a.start(); S.a.onDsc(dsc(0, 0));
         S.ctx.settings.set('sportAuto', 'learnDsc');
-        T = 1000; S.a.onDsc(dsc(3, 2)); T = 2500; await S.a.tick();
-        assert.strictEqual(S.vals.dscOffSignature, undefined, 'learned before 2 s');
-        T = 3100; await S.a.tick();
-        assert.strictEqual(S.vals.dscOffSignature, '3/2'); assert.strictEqual(S.vals.sportAuto, 'dscoff');
+        T = 500; S.a.onDsc(dsc(1, 0)); T = 3000; await S.a.tick();
+        T = 3000; S.a.onDsc(dsc(3, 2)); T = 6000; await S.a.tick();
+        assert.strictEqual(S.vals.dscOffSignature, undefined, 'learned before 4 s');
+        T = 7100; await S.a.tick();
+        assert.deepStrictEqual(JSON.parse(S.vals.dscOffSignature), { on: ['0', '0'], off: ['3', '2'] });
+        assert.strictEqual(S.vals.sportAuto, 'dscoff');
         assert.deepStrictEqual(S.X.sent, [], 'learning sends nothing');
-        // a short flick that goes back is not learned
+        // learned in Sport+ with DSC off: no switch for the learning itself, only for the next change
+        T = 0; S = mk('learnDsc'); await S.a.start(); S.a.onMode(2); S.a.onDsc(dsc(0, 0));
+        T = 1000; S.a.onDsc(dsc(3, 2)); T = 5100; await S.a.tick(); T = 6000; await S.a.tick();
+        assert.strictEqual(S.vals.sportAuto, 'dscoff'); assert.deepStrictEqual(S.X.sent, [], 'learning switched xDrive');
+        S.a.onMode(1); await S.a.tick(); S.a.onMode(2); await S.a.tick();
+        assert.deepStrictEqual(S.X.sent, ['off sport-auto'], 'next change after learning');
+        // DTC left so (a short press): DTC is learned only if it stays 4 s - a quick release back is not
         T = 0; S = mk('learnDsc'); await S.a.start(); S.a.onDsc(dsc(0, 0));
-        T = 100; S.a.onDsc(dsc(1, 0)); T = 600; S.a.onDsc(dsc(0, 0)); T = 5000; await S.a.tick();
+        T = 100; S.a.onDsc(dsc(1, 0)); T = 2500; S.a.onDsc(dsc(0, 0)); T = 9000; await S.a.tick();
         assert.strictEqual(S.vals.dscOffSignature, undefined, 'a flick learned');
-        // started with DSC already off, then switched on: the start pair (DSC on after a car start) is not learned
-        T = 0; S = mk('on'); await S.a.start(); S.a.onDsc(dsc(0, 0)); S.a.onDsc(dsc(3, 2));
-        S.ctx.settings.set('sportAuto', 'learnDsc'); T = 100; S.a.onDsc(dsc(0, 0)); T = 3000; await S.a.tick();
+        // the app saw the car start: the pair 3 s later is DSC on and never learned as off
+        let cond = 5;
+        T = 0; S = mk('on'); S.a.condition = () => cond; await S.a.start(); await S.a.tick();
+        cond = 10; T = 1000; await S.a.tick(); S.a.onDsc(dsc(0, 0)); T = 4500; await S.a.tick();
+        assert.strictEqual(S.a.startDsc, '0/0');
+        S.a.onDsc(dsc(3, 2)); S.ctx.settings.set('sportAuto', 'learnDsc');      // learning started with DSC off ...
+        T = 5000; S.a.onDsc(dsc(0, 0)); T = 9500; await S.a.tick();             // ... then switched on
         assert.strictEqual(S.vals.dscOffSignature, undefined, 'DSC on learned as off');
         assert(/Not learned/.test(S.a.view().text), S.a.view().text);
-        // no change of the pair at all: nothing learned, xDrive untouched
+        // the app opened after DSC was switched off (no car start seen): the right learn is not refused
+        T = 0; S = mk('on'); S.a.condition = () => 10; await S.a.start(); await S.a.tick();
+        S.a.onDsc(dsc(3, 2)); T = 1000; S.a.onDsc(dsc(0, 0)); S.ctx.settings.set('sportAuto', 'learnDsc');
+        T = 2000; S.a.onDsc(dsc(3, 2)); T = 6500; await S.a.tick();
+        assert.deepStrictEqual(JSON.parse(S.vals.dscOffSignature).off, ['3', '2'], 'refused with no car start seen');
+        // no DSC signal at all: nothing learned, and after 15 s the page says why
+        T = 0; S = mk('learnDsc'); await S.a.start(); T = 16000; await S.a.tick();
+        assert(/no DSC state/.test(S.a.view().text), S.a.view().text);
+        // no change of the pair: nothing learned, xDrive untouched
         T = 0; S = mk('learnDsc'); await S.a.start(); S.a.onDsc(dsc(0, 0)); T = 60000; await S.a.tick();
         assert.strictEqual(S.vals.dscOffSignature, undefined); assert.deepStrictEqual(S.X.sent, []);
 
