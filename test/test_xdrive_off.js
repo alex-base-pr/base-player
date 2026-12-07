@@ -306,5 +306,24 @@ const writes = (sent) => sent.filter((s) => s.split(' ')[1] === '2E');
         assert(!/require\('\.\/(kit\/diag|diaglink|kit\/readonly-diag)'\)/.test(autoSrc), 'sport_auto asks no control unit');
     }
 
-    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only), Sport+ = RWD at a stop (also with DSC off, learned) passed');
+    // Check Control: active messages from CheckControlMaster, named from the cluster; DSC ones first; logged on change
+    {
+        const { CheckControl } = require('../apps/xdrive_off/checkcontrol');
+        const lines = [];
+        const c = new CheckControl({ log: { info: (l) => lines.push(l), warn: (l) => lines.push(l) } });
+        assert.strictEqual(c.text(), 'CC none');
+        c.onList({ basicList: [{ ccmId: 36, activeState: 'AKTIV', requestorDiagAddr: 41 }, { ccmId: 215, activeState: 1 }] });
+        assert.deepStrictEqual(c.list().map((x) => x.id), ['36'], 'inactive taken as active');
+        c.onNames({ ccList: [{ cCIdentifer: 36, cCShortName: 'DSC deactivated' }, { cCIdentifier: 50, cCName: 'Tyre pressure' }] });
+        c.onList([{ ccmId: 50, activeState: 0 }]);
+        assert.deepStrictEqual(c.list().map((x) => [x.id, x.dsc]), [['36', true], ['50', false]]);
+        assert.strictEqual(c.text(), 'CC 36 DSC deactivated +1 more');
+        c.onList([{ ccmId: 36, activeState: 'AKTIV' }]);          // the same again: not logged twice
+        c.onList([{ ccmId: 36, activeState: 'NICHT_AKTIV' }]);
+        assert.deepStrictEqual(c.list().map((x) => x.id), ['50']);
+        assert.deepStrictEqual(lines, ['cc: on 36 from 41', 'cc: 36 is DSC deactivated', 'cc: on 50 Tyre pressure', 'cc: off 36 DSC deactivated']);
+        const ccSrc = fs.readFileSync(path.join(__dirname, '../apps/xdrive_off/checkcontrol.js'), 'utf8');
+        assert(!/require\('\.\/(kit\/diag|diaglink|kit\/readonly-diag)'\)/.test(ccSrc), 'checkcontrol asks no control unit');
+    }
+    console.log('xDrive Off: off by default, Stationary gate, double press, DBE1 00/01, Cancel learn + 4 s hold toggle (read-only), Sport+ = RWD at a stop (also with DSC off, learned), Check Control read passed');
 })().catch((e) => { console.error(e); process.exit(1); });

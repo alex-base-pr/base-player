@@ -2,7 +2,7 @@
   "id": "xdrive_off",
   "title": "xDrive Off",
   "description": "Standalone xDrive-off for BMW MGU ID7 (DSC LMV_FUNKTION, DBE1). Sends xDrive to RWD over the car's own diagnostic link while stationary (no Park required - standstill is the gate). Experimental, behind its own setting. Optional gesture: hold the cruise Cancel key 4 s (xDrive off, again: back on) (the BDC's MFL key status, DID E4B4 or D081, read every 250 ms). Optional: Sport+ = RWD (Sport+ chosen, or Sport+ with DSC off: xDrive off at the next stop, left: back on; read from the driving mode and DSC state the car already sends, DSC off learned once). Returns after an ignition cycle, or with the xDrive-on button on supported DSC variants. Derived from cauliflowermossgrape/idrive7-apps (GPL-3.0).",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "vendor": "custom",
   "loggingId": "OAX1",
   "iconGlyph": "car",
@@ -44,6 +44,15 @@
     "de.bmw.chassis.VehicleStabilizationManagement": {
       "_optional": "Sport+ = RWD: the DSC's state, logged only",
       "StabilizationManagement": "s"
+    },
+    "de.bmw.infotainment.checkcontrol.CheckControlMaster": {
+      "_optional": "Check Control: the active messages (read only, to see what DSC off shows)",
+      "basicList": "rs"
+    },
+    "de.bmw.infotainment.KombiInterface_2": {
+      "_optional": "Check Control: the messages' names from the cluster",
+      "ccList": "rs",
+      "newCCMessage": "rs"
     }
   },
   "screens": [

@@ -15,6 +15,7 @@ const { DiagLink } = require('./diaglink');
 const { XDriveControl } = require('./xdrive');
 const { LimTrigger } = require('./lim_trigger');
 const { SportAuto } = require('./sport_auto');
+const { CheckControl } = require('./checkcontrol');
 
 // The canvas screen's image is 1600 x 520 (the HMI draws the title bar and the button bar
 // around it). A bigger canvas is cropped: draw inside this page only.
@@ -100,7 +101,7 @@ function drawLog(cv, t, lines) {
     cv.clear(col(t, 'bg0', '#0b0f14'));
     cv.text('LOG  ·  last ' + Math.min(LOG_SHOW, lines.length) + ' of ' + lines.length + ' lines  ·  press Log again to go back', X0, 34, 18, col(t, 'dim', '#55657a'), { font: 'label' });
     lines.slice(-LOG_SHOW).forEach((l, i) => {
-        const c = / WARN | ERROR /.test(l) ? col(t, 'warn', '#ffb44d') : /lim|auto/i.test(l) ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6');
+        const c = / WARN | ERROR /.test(l) ? col(t, 'warn', '#ffb44d') : /lim|auto|cc:/i.test(l) ? col(t, 'text', '#ffffff') : col(t, 'dim', '#9fb1c6');
         cv.text(l.length > 150 ? l.slice(0, 149) + '...' : l, X0, 70 + i * 25, 18, c, { font: 'label', literal: true });
     });
 }
@@ -115,6 +116,7 @@ mgu.run({
         const car = new Car(ctx, ['rpm', 'speed', 'gear', 'condition']);
         const xdrive = new XDriveControl(actx, car);
         const auto = new SportAuto(actx, { xdrive });
+        const cc = new CheckControl(actx);
         const lim = new LimTrigger(actx, { fire: () => xdrive.triggerToggle(), armed: () => xdrive.enabled });
 
         const render = async () => {
@@ -124,7 +126,7 @@ mgu.run({
             const t = ctx.theme ? ctx.theme() : {};
             const cv = (ctx.canvas && ctx.canvas(W, H)) || new Canvas(W, H);
             if (showLog) drawLog(cv, t, lines);
-            else draw(cv, t, xdrive.view(), lim.view(), auto.view());
+            else draw(cv, t, xdrive.view(), lim.view(), { text: auto.view().text + ' · ' + cc.text() });
             await ui.image('MAIN_GFX', cv);
         };
         const repaint = () => (loop && loop.kick ? loop.kick() : render());
@@ -152,6 +154,7 @@ mgu.run({
         // the BDC is polled only now: the page is up and the DSC identified (both share the diagnostic link)
         setTimeout(() => lim.start(), 3000);
         setTimeout(() => auto.start().catch((e) => log.error('auto', e)), 3000);
+        setTimeout(() => cc.start().catch((e) => log.error('cc', e)), 3000);
         log.info('xdrive_off ready (link=' + (link && link.available ? 'up' : 'down') + ')');
     },
 });
