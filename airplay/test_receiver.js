@@ -62,22 +62,6 @@ const { Receiver } = require('../apps/base_player/receiver');
         fs.unlinkSync(canary);
         assert.strictEqual(calls[1].args[calls[1].args.indexOf('-m') + 1], mac, 'receiver identity survives sessions');
         assert(calls[1].args.includes('-reg'));
-        // Identity: AppleTV5,4 (no env) under a device id one bit from the stored
-        // one by default; the classic receiver keeps the stored id and env.
-        const stored = JSON.parse(fs.readFileSync(path.join(dir, 'identity.json'), 'utf8')).device;
-        assert.strictEqual(parseInt(mac.slice(-2), 16) ^ parseInt(stored.slice(-2), 16), 1, 'new identity: last bit flipped');
-        assert.strictEqual(mac.slice(0, -2), stored.slice(0, -2));
-        assert.strictEqual(calls[0].options.env.MGU_MODEL, undefined); assert.strictEqual(calls[0].options.env.MGU_SRCVERS, undefined);
-        await r.stop();
-        require('../apps/base_player/app_settings').save(dir, { airplayIdentity: 'classic' });
-        assert(r.start()); const classic = calls[calls.length - 1];
-        assert.strictEqual(classic.args[classic.args.indexOf('-m') + 1], stored, 'classic identity: the id iOS knew before');
-        assert.strictEqual(classic.options.env.MGU_MODEL, 'AppleTV3,2'); assert.strictEqual(classic.options.env.MGU_SRCVERS, '220.68');
-        await r.stop();
-        require('../apps/base_player/app_settings').save(dir, { airplayIdentity: 'bogus' });
-        assert(r.start()); const back = calls[calls.length - 1];
-        assert.strictEqual(back.args[back.args.indexOf('-m') + 1], mac, 'anything but classic is the new identity');
-        assert.strictEqual(back.options.env.MGU_MODEL, undefined);
         await r.destroy(); assert(!r.start());
         const p = new Receiver(Object.assign({}, r.options, { authentication: 'password' }));
         p.signal = child => setImmediate(() => child.emit('close', 0));
@@ -377,4 +361,39 @@ const { Receiver } = require('../apps/base_player/receiver');
         for (const name of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, name));
         fs.rmdirSync(dir);
     }
-})().catch(e => { console.error(e); process.exit(1); });
+})().then(() => identityTest()).catch(e => { console.error(e); process.exit(1); });
+
+// AppleTV5,4 (no env) under a device id one bit from the stored one by
+// default; the classic receiver keeps the stored id and gets its env.
+async function identityTest() {
+    const appSettings = require('../apps/base_player/app_settings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'airplay-identity-test-'));
+    const calls = [];
+    const r = new Receiver({ dataDir: dir, audioSink: 'fakesink', skipRuntimeCheck: true, profile: 'audio', spawn: (bin, args, options) => {
+        const child = new EventEmitter(); child.pid = 910000 + calls.length;
+        child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+        calls.push({ args, options }); return child;
+    } });
+    r.signal = child => setImmediate(() => child.emit('close', 0));
+    const mOf = c => c.args[c.args.indexOf('-m') + 1];
+    try {
+        assert(r.start({ profile: 'audio' })); await r.stop();
+        const stored = JSON.parse(fs.readFileSync(path.join(dir, 'identity.json'), 'utf8')).device;
+        const fresh = mOf(calls[0]);
+        assert.strictEqual(parseInt(fresh.slice(-2), 16) ^ parseInt(stored.slice(-2), 16), 1, 'new identity: last bit flipped');
+        assert.strictEqual(fresh.slice(0, -2), stored.slice(0, -2));
+        assert.strictEqual(calls[0].options.env.MGU_MODEL, undefined); assert.strictEqual(calls[0].options.env.MGU_SRCVERS, undefined);
+        assert(appSettings.save(dir, { airplayIdentity: 'classic' }));
+        assert(r.start({ profile: 'audio' })); await r.stop();
+        assert.strictEqual(mOf(calls[1]), stored, 'classic identity: the id iOS knew before');
+        assert.strictEqual(calls[1].options.env.MGU_MODEL, 'AppleTV3,2'); assert.strictEqual(calls[1].options.env.MGU_SRCVERS, '220.68');
+        assert(appSettings.save(dir, { airplayIdentity: 'bogus' }));
+        assert(r.start({ profile: 'audio' })); await r.stop();
+        assert.strictEqual(mOf(calls[2]), fresh, 'anything but classic is the new identity');
+        assert.strictEqual(calls[2].options.env.MGU_MODEL, undefined);
+        console.log('Receiver identity: AppleTV5,4 by default under its own id, classic keeps the old one passed');
+    } finally {
+        await r.destroy();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
