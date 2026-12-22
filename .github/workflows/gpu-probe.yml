@@ -1,0 +1,26 @@
+name: GPU probe (branch gpu-decode only; never publishes)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-decode]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and smoke-test bp-msdk-probe in ubuntu:18.04
+        run: sh native/msdk/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bp-msdk-probe
+          path: |
+            native/msdk/out/bp-msdk-probe
+            native/msdk/out/sample.h264
+            native/msdk/out/ci-run.txt
