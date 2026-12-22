@@ -49,6 +49,17 @@ that with a private PKI where each certificate fails for its dates alone or
 for its dates and something else. No code was taken; Base Player's version
 is `native/bp_gst.c` and `tests/test_cert_dates.js`.
 
+## Ideas taken from myAirPlay and UxPlay 1.74
+
+<https://github.com/aurelmarius/bmw-apps> (myAirPlay, `native/uxplay-mgu`,
+GPL-3.0-or-later): announcing the receiver as `AppleTV5,4` / `366.0`, which
+iOS 27 is reported to need before it mirrors the screen during wireless
+CarPlay, chosen at run time by `MGU_MODEL` / `MGU_SRCVERS`, with the classic
+identity under another device id. <https://github.com/FDH2/UxPlay> 1.74
+(commit `35bc295`, GPL-3.0-or-later): removing HLS variants the host cannot
+decode. No code was taken; Base Player's versions are
+`airplay/tools/patch_identity.py` and `airplay/native/mgu_hls_filter.h`.
+
 ## Other components
 
 UxPlay, mDNSResponder, GStreamer and the other parts the runtime is built

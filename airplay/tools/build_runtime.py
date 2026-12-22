@@ -15,6 +15,8 @@ from patch_audio_metadata import patch as patch_audio_metadata
 from patch_music_control import patch as patch_music_control
 from patch_shutdown import patch as patch_shutdown
 from patch_connection_status import patch as patch_connection_status
+from patch_identity import patch as patch_identity
+from patch_hls_filter import patch as patch_hls_filter
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / '.local/airplay'
@@ -90,6 +92,8 @@ def main():
     ux_text = patch_music_control(source, ux_text)
     ux_text = patch_shutdown(source, ux_text)
     ux_text = patch_connection_status(source, ux_text)
+    patch_identity(WORK / 'UxPlay', source)
+    patch_hls_filter(source)
     for name in ['mgu_reverse.h', 'mgu_playlist.h']:
         shutil.copy2(ROOT / 'airplay/native' / name, source / 'lib' / name)
     shutil.copy2(ROOT / 'airplay/native/mgu_direct_play.h', source / 'lib/mgu_direct_play.h')
@@ -207,7 +211,7 @@ def main():
         executable.chmod(0o755)
     (RUNTIME / 'lib/ld-linux-x86-64.so.2').chmod(0o755)
     record = {
-        'format': 'base-player-runtime-v1', 'version': '0.4.17', 'architecture': 'x86_64',
+        'format': 'base-player-runtime-v1', 'version': '0.4.18', 'architecture': 'x86_64',
         'uxplay': {'version': '1.73.7', 'revision': UX_REV},
         'mdns_client': {'version': '765.20.4', 'revision': MDNS_REV, 'daemon': 'existing MGU mdnsd'},
         'source_patch': {'file': 'lib/CMakeLists.txt', 'sha256': sha(cmake)},
@@ -215,6 +219,8 @@ def main():
         'hls_renderer_patch_sha256': sha(video_source),
         'features': ['detach', 'native-detach', 'playlist', 'video-modes', 'media-stop', 'audio-only', 'auto-media', 'audio-handoff', 'video-stretch', 'video-viewport', 'session-status', 'audio-metadata', 'music-control', 'full-disconnect', 'mdns-route', 'media-player', 'android-cast'],
         'audio_profile_patch_sha256': sha(ROOT / 'airplay/tools/patch_audio_mode.py'),
+        'identity_patch_sha256': sha(ROOT / 'airplay/tools/patch_identity.py'),
+        'hls_filter_sha256': sha(ROOT / 'airplay/native/mgu_hls_filter.h'),
         'audio_metadata_patch_sha256': sha(ROOT / 'airplay/tools/patch_audio_metadata.py'),
         'audio_metadata_sha256': sha(ROOT / 'airplay/native/mgu_audio_metadata.h'),
         'music_control_patch_sha256': sha(ROOT / 'airplay/tools/patch_music_control.py'),

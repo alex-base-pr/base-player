@@ -62,6 +62,22 @@ const { Receiver } = require('../apps/base_player/receiver');
         fs.unlinkSync(canary);
         assert.strictEqual(calls[1].args[calls[1].args.indexOf('-m') + 1], mac, 'receiver identity survives sessions');
         assert(calls[1].args.includes('-reg'));
+        // Identity: AppleTV5,4 (no env) under a device id one bit from the stored
+        // one by default; the classic receiver keeps the stored id and env.
+        const stored = JSON.parse(fs.readFileSync(path.join(dir, 'identity.json'), 'utf8')).device;
+        assert.strictEqual(parseInt(mac.slice(-2), 16) ^ parseInt(stored.slice(-2), 16), 1, 'new identity: last bit flipped');
+        assert.strictEqual(mac.slice(0, -2), stored.slice(0, -2));
+        assert.strictEqual(calls[0].options.env.MGU_MODEL, undefined); assert.strictEqual(calls[0].options.env.MGU_SRCVERS, undefined);
+        await r.stop();
+        require('../apps/base_player/app_settings').save(dir, { airplayIdentity: 'classic' });
+        assert(r.start()); const classic = calls[calls.length - 1];
+        assert.strictEqual(classic.args[classic.args.indexOf('-m') + 1], stored, 'classic identity: the id iOS knew before');
+        assert.strictEqual(classic.options.env.MGU_MODEL, 'AppleTV3,2'); assert.strictEqual(classic.options.env.MGU_SRCVERS, '220.68');
+        await r.stop();
+        require('../apps/base_player/app_settings').save(dir, { airplayIdentity: 'bogus' });
+        assert(r.start()); const back = calls[calls.length - 1];
+        assert.strictEqual(back.args[back.args.indexOf('-m') + 1], mac, 'anything but classic is the new identity');
+        assert.strictEqual(back.options.env.MGU_MODEL, undefined);
         await r.destroy(); assert(!r.start());
         const p = new Receiver(Object.assign({}, r.options, { authentication: 'password' }));
         p.signal = child => setImmediate(() => child.emit('close', 0));

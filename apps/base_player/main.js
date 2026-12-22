@@ -21,7 +21,8 @@ mgu.run({ async start(ctx) {
     // The backend reads this when it starts a receiver or a player, so a
     // change applies from the next "Connect".
     const shareSettings = () => appSettings.save(path.join(ctx.dataDir, 'airplay'), {
-        certDateTolerance: ctx.settings.get('certDateTolerance') === true, webTv: ctx.settings.get('webTv') === true });
+        certDateTolerance: ctx.settings.get('certDateTolerance') === true, webTv: ctx.settings.get('webTv') === true,
+        airplayIdentity: ctx.settings.get('airplayIdentity') });
     shareSettings();
     if (ctx.settings.onChange) ctx.settings.onChange(shareSettings);
     let state = receiver.state, notice = '', closing = false, controlsUntil = 0, diagnosis = '', diagnosedAt = 0;

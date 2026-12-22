@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { AudioMetadata } = require('./audio_metadata');
 const { mediaError } = require('./i18n');
-const { certDateTolerance } = require('./app_settings');
+const { certDateTolerance, airplayIdentity } = require('./app_settings');
 
 function validVideoViewport(width, height) {
     return Number.isInteger(width) && Number.isInteger(height) && width >= 16 && height >= 16 &&
@@ -152,6 +152,11 @@ class Receiver extends EventEmitter {
         }
         const register = path.join(this.dataDir, 'trusted-clients');
         if (!fs.existsSync(register)) fs.writeFileSync(register, '', { mode: 0o600, flag: 'wx' });
+        // The AppleTV5,4 receiver announces a device id one bit apart from the
+        // stored one: iOS keeps what it learnt per id, so the classic receiver
+        // stays exactly the one it knew before 0.4.18.
+        const identity = airplayIdentity(this.dataDir);
+        if (identity === 'new') device = device.slice(0, -2) + ('0' + (parseInt(device.slice(-2), 16) ^ 1).toString(16)).slice(-2);
         const uid = process.getuid ? process.getuid() : 0;
         const file = profile !== 'audio' ? '/dev/shm/mgu-video-airplay-' + uid + '-' + process.pid + '-' + (++this.session) : '';
         const audio = this.options.audioSink;
@@ -184,6 +189,8 @@ class Receiver extends EventEmitter {
             MGU_AUDIO_ONLY: profile === 'audio' ? '1' : '0',
             MGU_AUTO_MEDIA: profile === 'auto' ? '1' : '0',
         });
+        if (identity === 'classic') { env.MGU_MODEL = 'AppleTV3,2'; env.MGU_SRCVERS = '220.68'; }
+        else { delete env.MGU_MODEL; delete env.MGU_SRCVERS; }
         const viewportFile = profile !== 'audio' ? path.join(this.dataDir, 'video-viewport-' + process.pid + '-' + crypto.randomBytes(8).toString('hex')) : '';
         let viewportError = null;
         this.viewportApplied = '';

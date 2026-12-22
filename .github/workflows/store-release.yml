@@ -83,6 +83,10 @@ jobs:
           GST_PLUGIN_PATH=.build/airplay/runtime/plugins ./test_video_sink
           sh airplay/tools/test_lifecycle.sh
           python3 airplay/tools/test_hls.py --stretch
+          python3 airplay/tools/test_identity.py
+          gcc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined airplay/native/test_hls_filter.c -o test_hls_filter && ./test_hls_filter
+          grep -aq 'MGU_HLS_FILTER' .build/airplay/runtime/bin/uxplay
+          grep -aq 'AppleTV5,4' .build/airplay/runtime/bin/uxplay
           python3 airplay/test_mdns_route.py --binary .build/airplay/runtime/bin/base-player-rt-mdns-route --cli-only
           make -C native test test-gst
       - name: JavaScript and Store contract tests

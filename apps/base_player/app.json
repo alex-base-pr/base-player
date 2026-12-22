@@ -2,7 +2,7 @@
   "id": "base_player",
   "title": "Base Player",
   "description": "Phone screen and sound on iDrive 7: AirPlay for iPhone, DLNA for Android",
-  "version": "0.4.17",
+  "version": "0.4.18",
   "vendor": "base",
   "loggingId": "BPL1",
   "maxDiskUsage": 67108864,
@@ -20,6 +20,7 @@
   }],
   "settings": [
     { "key": "certDateTolerance", "label": "Ignore certificate dates (wrong car clock)", "type": "bool", "default": false },
+    { "key": "airplayIdentity", "label": "AirPlay identity (from the next Connect)", "type": "choice", "default": "new", "options": [["new", "Apple TV 4K · mirroring with wireless CarPlay"], ["classic", "Classic · the receiver as before 0.4.18"]] },
     { "key": "webTv", "label": "Web TV (experimental)", "type": "bool", "default": false, "hidden": true }
   ],
   "config": {}

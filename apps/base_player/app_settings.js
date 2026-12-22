@@ -11,20 +11,24 @@ function save(dataDir, settings) {
     try {
         try { fs.mkdirSync(dataDir, 0o700); } catch (e) { if (e.code !== 'EEXIST') throw e; }
         const file = path.join(dataDir, NAME), tmp = file + '.' + process.pid;
-        fs.writeFileSync(tmp, JSON.stringify({ certDateTolerance: settings.certDateTolerance === true, webTv: settings.webTv === true }) + '\n', { mode: 0o600 });
+        fs.writeFileSync(tmp, JSON.stringify({ certDateTolerance: settings.certDateTolerance === true, webTv: settings.webTv === true,
+            airplayIdentity: settings.airplayIdentity === 'classic' ? 'classic' : 'new' }) + '\n', { mode: 0o600 });
         fs.renameSync(tmp, file);
         return true;
     } catch (e) { return false; }
 }
 
-/* Off unless the file clearly says otherwise. */
-function flag(dataDir, key, io) {
+function read(dataDir, io) {
     try {
         const text = (io || fs).readFileSync(path.join(dataDir, NAME), 'utf8');
-        return text.length < 4096 && JSON.parse(text)[key] === true;
-    } catch (e) { return false; }
+        return text.length < 4096 ? JSON.parse(text) || {} : {};
+    } catch (e) { return {}; }
 }
+/* Off unless the file clearly says otherwise. */
+const flag = (dataDir, key, io) => read(dataDir, io)[key] === true;
+/* 'new' (AppleTV5,4) unless the file clearly asks for the classic receiver. */
+const airplayIdentity = (dataDir, io) => read(dataDir, io).airplayIdentity === 'classic' ? 'classic' : 'new';
 const certDateTolerance = (dataDir, io) => flag(dataDir, 'certDateTolerance', io);
 const webTv = (dataDir, io) => flag(dataDir, 'webTv', io);
 
-module.exports = { save, certDateTolerance, webTv, NAME };
+module.exports = { save, certDateTolerance, webTv, airplayIdentity, NAME };
