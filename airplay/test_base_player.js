@@ -75,9 +75,31 @@ try {
     assert.strictEqual(settings.certDateTolerance(dir), false, 'a damaged file means off');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
-// The receiver and the player hand the setting to the native side.
-for (const file of ['receiver.js', 'media_player.js'])
-    assert(/BP_CERT_DATE_TOLERANCE: certDateTolerance\(this\.dataDir\) \? '1' : '0'/.test(fs.readFileSync(path.join(__dirname, '../apps/base_player', file), 'utf8')), file);
+// A clock before the build day forgives certificate dates by itself; a right
+// clock, or one ahead, leaves it to the setting.
+{
+    const built = Date.parse(settings.BUILT + 'T00:00:00Z'), day = 86400000;
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(settings.BUILT) && built <= Date.now(), 'BUILT is a real day, never a later one');
+    assert.strictEqual(settings.clockBehind(Date.parse('2020-01-01T00:00:00Z')), true, 'years behind');
+    assert.strictEqual(settings.clockBehind(built - day - 1), true, 'just over a day behind');
+    assert.strictEqual(settings.clockBehind(built - day + 1), false, 'within the time-zone margin');
+    assert.strictEqual(settings.clockBehind(built + 400 * day), false, 'ahead looks right');
+    const none = fs.mkdtempSync(path.join(os.tmpdir(), 'base-player-clock-'));
+    try {
+        assert.strictEqual(settings.certDatesForgiven(none, undefined, built - 2 * day), true, 'clock behind, setting off');
+        assert.strictEqual(settings.certDatesForgiven(none, undefined, built + day), false, 'right clock, setting off');
+        assert(settings.save(none, { certDateTolerance: true }));
+        assert.strictEqual(settings.certDatesForgiven(none, undefined, built + day), true, 'right clock, setting on');
+    } finally { fs.rmSync(none, { recursive: true, force: true }); }
+}
+
+// The receiver and the player hand the setting or a clock behind to the native
+// side, and say a clock behind once in the log.
+for (const file of ['receiver.js', 'media_player.js']) {
+    const text = fs.readFileSync(path.join(__dirname, '../apps/base_player', file), 'utf8');
+    assert(/BP_CERT_DATE_TOLERANCE: certDatesForgiven\(this\.dataDir\) \? '1' : '0'/.test(text), file);
+    assert(/if \(clockBehind\(\)\) this\.emit\('diagnostic', 'clock_behind'\)/.test(text), file);
+}
 assert(/g_getenv\("BP_CERT_DATE_TOLERANCE"\)/.test(fs.readFileSync(path.join(__dirname, 'native/mgu_hls_output.h'), 'utf8')));
 // A tolerated date is said once, as a diagnostic (the log), by both paths.
 for (const file of ['receiver.js', 'media_player.js'])

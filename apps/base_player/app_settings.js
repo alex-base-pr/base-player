@@ -31,4 +31,13 @@ const airplayIdentity = (dataDir, io) => read(dataDir, io).airplayIdentity === '
 const certDateTolerance = (dataDir, io) => flag(dataDir, 'certDateTolerance', io);
 const webTv = (dataDir, io) => flag(dataDir, 'webTv', io);
 
-module.exports = { save, certDateTolerance, webTv, airplayIdentity, NAME };
+/* The day this version was made: set it to the release day, never a later one.
+ * A car clock before it is surely behind; a clock ahead cannot be told from a
+ * right one. One day of margin covers time zones. */
+const BUILT = '2026-12-23';
+const clockBehind = now => (now === undefined ? Date.now() : now) < Date.parse(BUILT + 'T00:00:00Z') - 86400000;
+/* Certificate dates are forgiven when the setting says so, or by itself when
+ * the clock is surely behind (chain, signature and host are still checked). */
+const certDatesForgiven = (dataDir, io, now) => certDateTolerance(dataDir, io) || clockBehind(now);
+
+module.exports = { save, certDateTolerance, certDatesForgiven, clockBehind, BUILT, webTv, airplayIdentity, NAME };

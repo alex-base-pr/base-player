@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { AudioMetadata } = require('./audio_metadata');
 const { mediaError } = require('./i18n');
-const { certDateTolerance, airplayIdentity } = require('./app_settings');
+const { certDatesForgiven, clockBehind, airplayIdentity } = require('./app_settings');
 
 function validVideoViewport(width, height) {
     return Number.isInteger(width) && Number.isInteger(height) && width >= 16 && height >= 16 &&
@@ -180,7 +180,7 @@ class Receiver extends EventEmitter {
             // GStreamer 1.22 can select hlsdemux2 even for playbin2. It requires
             // a streams-aware context; the legacy player must use hlsdemux.
             GST_PLUGIN_FEATURE_RANK: 'hlsdemux2:0',
-            BP_CERT_DATE_TOLERANCE: certDateTolerance(this.dataDir) ? '1' : '0',
+            BP_CERT_DATE_TOLERANCE: certDatesForgiven(this.dataDir) ? '1' : '0',
             ALSA_PLUGIN_DIR: '/usr/lib/alsa-lib', DNSSD_UDS_PATH: '/run/mdnsd/mdnsd_uds',
             MGU_HLS_AUDIO_SINK: audio,
             GIO_MODULE_DIR: path.join(this.runtime, 'gio'),
@@ -189,6 +189,7 @@ class Receiver extends EventEmitter {
             MGU_AUDIO_ONLY: profile === 'audio' ? '1' : '0',
             MGU_AUTO_MEDIA: profile === 'auto' ? '1' : '0',
         });
+        if (clockBehind()) this.emit('diagnostic', 'clock_behind');
         if (identity === 'classic') { env.MGU_MODEL = 'AppleTV3,2'; env.MGU_SRCVERS = '220.68'; }
         else { delete env.MGU_MODEL; delete env.MGU_SRCVERS; }
         const viewportFile = profile !== 'audio' ? path.join(this.dataDir, 'video-viewport-' + process.pid + '-' + crypto.randomBytes(8).toString('hex')) : '';
