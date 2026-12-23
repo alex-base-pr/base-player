@@ -318,6 +318,15 @@ static void bundle_env(void) {
     /* H.264 is the cheapest software decode on the head unit's CPU. */
     default_env("GST_PLUGIN_FEATURE_RANK", "vp9dec:NONE,avdec_vp9:NONE,av1dec:NONE,avdec_av1:NONE");
     setenv("MGU_WEBTV_HOLE_LOCATION", hole_path, 1);
+    /* Certificate dates forgiven (the setting, or a car clock behind): the
+       helpers inherit the preload; it answers only date-only faults. */
+    if (g_strcmp0(getenv("BP_CERT_DATE_TOLERANCE"), "1") == 0) {
+        gchar *preload = g_build_filename(runtime, "lib/libbp-webtv-tls.so", NULL);
+        const char *old = getenv("LD_PRELOAD");
+        gchar *value = old && *old ? g_strconcat(preload, ":", old, NULL) : g_strdup(preload);
+        setenv("LD_PRELOAD", value, 1);
+        g_free(value); g_free(preload);
+    }
     g_free(own); g_free(cache); g_free(lib); g_free(runtime);
 }
 

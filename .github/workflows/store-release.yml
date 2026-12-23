@@ -191,6 +191,9 @@ jobs:
           "$B/bin/base-player-webtv" --url ftp://bad > args.txt 2>/dev/null && exit 1
           grep -qx 'WEBTV error args' args.txt
           ! grep -q '/usr/lib/x86_64-linux-gnu/wpe-webkit-2.0' "$R/lib/libWPEWebKit-2.0.so.1"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout webtv-key.pem -out webtv-cert.pem -subj /CN=webtv-test -days 1 2>/dev/null
+          gcc -O2 -Wall -Wextra -Werror airplay/native/test_webtv_tls_dates.c -o test_webtv_tls_dates $(pkg-config --cflags --libs gio-2.0)
+          LD_PRELOAD="$PWD/$R/lib/libbp-webtv-tls.so" ./test_webtv_tls_dates webtv-cert.pem
       - name: Read version
         id: version
         run: echo "version=$(python3 -c "import json;print(json.load(open('.build/webtv/bundle/build-manifest.json'))['version'])")" >> "$GITHUB_OUTPUT"

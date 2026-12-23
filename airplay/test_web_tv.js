@@ -37,6 +37,9 @@ async function processWrapper() {
     assert.strictEqual(WEBTV_URL, 'https://www.youtube.com/tv');
     assert.strictEqual(run.options.detached, true); assert.strictEqual(run.options.env.MGU_HLS_AUDIO_SINK, 'alsasink device=x');
     assert.strictEqual(run.options.env.HOME, dataDir);
+    assert.strictEqual(run.options.env.BP_CERT_DATE_TOLERANCE, '0', 'right clock, setting off: dates checked');
+    tv.line('MGU_TLS_DATE_TOLERATED');
+    assert.deepStrictEqual(diagnostics.splice(0), ['tls_date_tolerated'], 'a forgiven date reaches the log');
     assert.deepStrictEqual(tv.presentation(), { phase: 'loading', frame: null, file: '', error: null });
     run.child.stdout.emit('data', 'WEBTV phase ready\nWEBTV phase play');
     run.child.stdout.emit('data', 'ing\nWEBTV phase bogus\nWEBTV error Bad-Code!\nnoise\nWEBTV phase ended\n');

@@ -9,6 +9,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { frameHeader } = require('./receiver');
+const { certDatesForgiven, clockBehind } = require('./app_settings');
 
 // The one place that knows where the optional package is installed.
 const WEBTV_HOME = '/var/opt/base-player-webtv/current';
@@ -53,7 +54,9 @@ class WebTv extends EventEmitter {
         const env = Object.assign({}, process.env, {
             HOME: this.dataDir, XDG_CACHE_HOME: this.dataDir,
             MGU_HLS_AUDIO_SINK: this.options.audioSink || 'fakesink', ALSA_PLUGIN_DIR: '/usr/lib/alsa-lib',
+            BP_CERT_DATE_TOLERANCE: certDatesForgiven(this.dataDir) ? '1' : '0',
         });
+        if (clockBehind()) this.emit('diagnostic', 'clock_behind');
         const args = [this.binary(), '--url', WEBTV_URL, '--video', file,
             '--width', String(WEBTV_SIZE.width), '--height', String(WEBTV_SIZE.height)];
         let child;
@@ -106,6 +109,7 @@ class WebTv extends EventEmitter {
         if (frame && frame.sequence && key !== this.lastFrame) { this.lastFrame = key; this.update({ frame, file: this.file }); }
     }
     line(line) {
+        if (line === 'MGU_TLS_DATE_TOLERATED') { this.emit('diagnostic', 'tls_date_tolerated'); return; }
         const phase = /^WEBTV phase (loading|ready|playing|ended)$/.exec(line);
         if (phase) { this.update({ phase: phase[1] }); return; }
         const error = /^WEBTV error ([a-z0-9_]{1,32})$/.exec(line);

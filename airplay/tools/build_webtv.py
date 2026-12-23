@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / '.build/webtv'
 BUNDLE = BUILD / 'bundle'
 RUNTIME = BUNDLE / 'runtime'
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 INSTALL = '/var/opt/base-player-webtv/current'
 WPE_DIR = INSTALL + '/wpe'
 MULTIARCH = Path('/usr/lib/x86_64-linux-gnu')
@@ -158,6 +158,10 @@ def main():
     # (WebKit hole-punch) and "mguaudiosink" (WebKit audio -> MGU_HLS_AUDIO_SINK).
     run(['gcc', '-shared', '-fPIC'] + cflags + ['-DMGU_WESTEROS_SINK', '-DPACKAGE="base-player-webtv"',
          native / 'gstmguvideosink.c', '-o', RUNTIME / 'plugins/libgstmguvideo.so'] + gst)
+    # Preloaded only when certificate dates are forgiven (webtv_tls_dates.c).
+    gio = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'gio-2.0'], text=True).split()
+    run(['gcc', '-shared', '-fPIC'] + cflags + [native / 'webtv_tls_dates.c', ROOT / 'native/bp_error.c',
+         '-o', RUNTIME / 'lib/libbp-webtv-tls.so'] + gio)
     shutil.copy2(MULTIARCH / 'wpe-webkit-2.0/injected-bundle/libWPEInjectedBundle.so', BUNDLE / 'wpe/injected-bundle')
     for name in PLUGINS:
         src = MULTIARCH / 'gstreamer-1.0' / ('libgst' + name + '.so')
@@ -188,7 +192,7 @@ def main():
         '</fontconfig>\n')
     roots = ([RUNTIME / 'libexec' / n for n in WPE_HELPERS + TOOLS + ['base-player-webtv']] +
              list((RUNTIME / 'plugins').glob('*.so')) + list((RUNTIME / 'lib/dri').glob('*.so')) +
-             [RUNTIME / 'lib/gbm/dri_gbm.so', RUNTIME / 'gio' / tls.name,
+             [RUNTIME / 'lib/gbm/dri_gbm.so', RUNTIME / 'gio' / tls.name, RUNTIME / 'lib/libbp-webtv-tls.so',
               BUNDLE / 'wpe/injected-bundle/libWPEInjectedBundle.so',
               MULTIARCH / 'libEGL_mesa.so.0', MULTIARCH / 'libGLESv2.so.2'])
     # dlopen()ed glibc pieces: never fall back to the head unit's glibc 2.27 ones.
@@ -268,7 +272,7 @@ def main():
         'packages': {name: versions.get(name) for name in ['libwpewebkit-2.0-1', 'gstreamer1.0-wpe', 'libgstreamer1.0-0',
                                                            'libwpe-1.0-1', 'libwpebackend-fdo-1.0-1', 'mesa-libgallium', 'libc6']},
         'string_patches': patched,
-        'sources_sha256': {n: sha(native / n) for n in ['mgu_webtv.c', 'bundle_exec.c', 'gstmguvideosink.c']},
+        'sources_sha256': {n: sha(native / n) for n in ['mgu_webtv.c', 'bundle_exec.c', 'gstmguvideosink.c', 'webtv_tls_dates.c']},
         'env': {'WEBKIT_GST_HOLE_PUNCH_QUIRK': 'westeros', 'LIBGL_ALWAYS_SOFTWARE': '1',
                 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1'},
         'hardware_qualified': False,
